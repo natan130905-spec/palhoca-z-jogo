@@ -1,0 +1,573 @@
+<title>Palhoça Z</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: tela cheia de jogo; HUD nas bordas respeitando safe-area; menus centrais sobre o 3D */
+:root {
+  --bg: #11140f;
+  --ink: #e9e4d4;
+  --muted: #a39f8c;
+  --blood: #c8322a;
+  --hazard: #e8b923;
+  --panel: rgba(17, 20, 15, .78);
+  --line: rgba(233, 228, 212, .18);
+  --stamina: #6fb3d2;
+  --food: #8fbf4a;
+  --font-display: "Black Ops One", Impact, "Arial Black", sans-serif;
+  --font-body: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
+  color-scheme: dark;
+}
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-body); overflow: hidden; touch-action: none;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+.hud { position: fixed; inset: 0; pointer-events: none; z-index: 3; } /* acima dos controles; só os botões recebem toque */
+.hud > * { position: absolute; }
+:root { --sat: env(safe-area-inset-top, 0px); --sab: env(safe-area-inset-bottom, 0px); --sl: max(12px, env(safe-area-inset-left, 0px)); --sr: max(12px, env(safe-area-inset-right, 0px)); --st: calc(8px + env(safe-area-inset-top, 0px)); --sb: calc(8px + env(safe-area-inset-bottom, 0px));
+  --glass: rgba(12, 14, 11, .62); --glass2: rgba(12, 14, 11, .80); --edge: rgba(233, 228, 212, .14); --edge2: rgba(233, 228, 212, .26); --hp: #d4483b; --fd: #d98b2b; --sm: #4fb0c6; }
+.ic { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; display: block; }
+.glass { background: var(--glass); border-radius: 6px; box-shadow: inset 0 0 0 1px var(--edge); }
+/* vida / fome / fôlego */
+#stats { top: var(--st); left: var(--sl); display: grid; gap: 5px; padding: 6px 8px; }
+.st { display: grid; grid-template-columns: 14px 96px 24px; align-items: center; gap: 6px; }
+.st > i { width: 14px; height: 14px; display: block; }
+.bar { height: 5px; background: rgba(0,0,0,.5); border-radius: 3px; overflow: hidden; box-shadow: 0 0 0 1px var(--edge); }
+.bar > i { display: block; height: 100%; width: 100%; transform-origin: left; transition: transform .15s linear; border-radius: 3px; }
+#hpb > i { background: var(--hp); } #stb > i { background: var(--sm); } #fdb > i { background: var(--fd); }
+.st span { font-size: 13px; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+.st.low span { color: #ff8a7a; }
+/* bússola + dia/hora/local */
+#topc { top: var(--st); left: 50%; transform: translateX(-50%); display: grid; justify-items: center; gap: 1px; padding: 2px 12px 4px; max-width: calc(100vw - 2 * 190px); }
+#hcmp { width: 230px; height: 18px; display: block; }
+#clock { font-size: 14px; font-weight: 600; letter-spacing: .03em; display: flex; gap: 5px; align-items: center; white-space: nowrap; max-width: 100%; overflow: hidden; }
+#clock > i { width: 14px; height: 14px; color: var(--hazard); flex: none; }
+#street { font-style: normal; color: var(--muted); font-weight: 400; overflow: hidden; text-overflow: ellipsis; }
+#street:not(:empty)::before { content: "· "; }
+body.diag #hcmp { display: none; }
+/* topo direito: mochila, menu, minimapa */
+#topr { top: var(--st); right: var(--sr); display: flex; gap: 6px; align-items: flex-start; }
+.mini { pointer-events: auto; width: 40px; height: 40px; border: 0; border-radius: 8px; background: var(--glass); box-shadow: inset 0 0 0 1px var(--edge2); color: var(--ink); display: grid; place-items: center; cursor: pointer; padding: 0; touch-action: manipulation; }
+.mini > i { width: 20px; height: 20px; display: block; }
+.mini.on { box-shadow: inset 0 0 0 2px var(--hazard); color: var(--hazard); }
+.mini:focus-visible { outline: 2px solid var(--hazard); outline-offset: 2px; }
+#mm { width: 76px; height: 76px; border-radius: 10px; box-shadow: 0 0 0 1px var(--edge2), 0 1px 6px rgba(0,0,0,.4); background: #000; display: block; }
+/* menu secundário */
+#menuPop { top: calc(var(--st) + 48px); right: var(--sr); width: 220px; padding: 8px; display: grid; gap: 6px; background: var(--glass2); border-radius: 8px; box-shadow: inset 0 0 0 1px var(--edge2); pointer-events: auto; z-index: 2; }
+#menuPop .mh { display: flex; justify-content: space-between; align-items: baseline; padding: 0 2px; font-size: 13px; color: var(--muted); }
+#menuPop .mh b { color: var(--ink); font-size: 15px; letter-spacing: .08em; text-transform: uppercase; }
+#menuPop button { font: inherit; font-size: 15px; font-weight: 600; color: var(--ink); background: rgba(233,228,212,.07); border: 0; box-shadow: inset 0 0 0 1px var(--edge2); border-radius: 6px; height: 42px; padding: 0 12px; display: flex; gap: 10px; align-items: center; cursor: pointer; text-align: left; touch-action: manipulation; }
+#menuPop button > i { width: 18px; height: 18px; flex: none; }
+#menuPop button em { margin-left: auto; font-style: normal; font-size: 13px; color: var(--muted); font-weight: 400; }
+#menuPop button.on { box-shadow: inset 0 0 0 2px var(--hazard); } #menuPop button.on em { color: var(--hazard); }
+/* barra rápida e arma */
+#hotbar { bottom: var(--sb); left: 50%; transform: translateX(-50%); display: flex; gap: 4px; padding: 4px; pointer-events: auto; }
+.hs { position: relative; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 5px; background: rgba(0,0,0,.34); box-shadow: inset 0 0 0 1px var(--edge); color: var(--ink); display: grid; place-items: center; cursor: pointer; touch-action: manipulation; font: inherit; }
+.hs > svg { width: 26px; height: 26px; }
+.hs .n { position: absolute; left: 4px; top: 1px; font-size: 10px; color: var(--muted); }
+.hs .q { position: absolute; right: 3px; bottom: 1px; font-size: 12px; font-weight: 700; text-shadow: 0 1px 2px #000; }
+.hs .c { position: absolute; left: 7px; right: 7px; bottom: 1px; height: 2px; border-radius: 2px; opacity: .9; }
+.hs.sel { background: rgba(232,185,35,.18); box-shadow: inset 0 0 0 2px var(--hazard); } .hs.sel .n { color: var(--hazard); }
+#weapon { bottom: calc(var(--sb) + 58px); left: 50%; transform: translateX(-50%); display: flex; gap: 8px; align-items: baseline; white-space: nowrap; text-shadow: 0 1px 3px #000, 0 0 6px #000; }
+#weapon b { font-size: 14px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; }
+#weapon span { font-size: 13px; color: var(--hazard); font-variant-numeric: tabular-nums; }
+/* mira, avisos */
+#cross { left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; }
+#cross::before { content: ""; position: absolute; left: 7px; top: 7px; width: 4px; height: 4px; border-radius: 50%; background: rgba(255,255,255,.92); box-shadow: 0 0 0 1px rgba(0,0,0,.5); }
+#cross.hit::before { background: var(--blood); width: 8px; height: 8px; left: 5px; top: 5px; }
+#msg { top: calc(var(--st) + 54px); left: 50%; transform: translateX(-50%); text-align: center; font-size: 15px; font-weight: 600; background: var(--glass); padding: 4px 12px; border-radius: 5px; box-shadow: inset 0 0 0 1px var(--edge); transition: opacity .4s; white-space: nowrap; opacity: 0; }
+#feed { top: calc(var(--st) + 74px); left: var(--sl); display: grid; gap: 3px; font-size: 14px; text-shadow: 0 1px 3px #000, 0 0 5px #000; }
+#vig { inset: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(170, 0, 0, .65)); opacity: 0; transition: opacity .25s; }
+#fps { display: none; bottom: calc(var(--sb) + 2px); right: var(--sr); font-size: 11px; color: var(--muted); }
+body.diag #fps { display: block; bottom: calc(var(--sb) + 2px); left: 50%; right: auto; transform: translateX(-50%); bottom: calc(var(--sb) + 76px); white-space: nowrap; }
+#attrib { bottom: 2px; left: var(--sl); font-size: 8px; line-height: 1.15; max-width: 31vw; color: rgba(233,228,212,.5); pointer-events: none; }
+/* HUD v2 — pílula de ação: o próprio aviso é o botão de USAR (toque/clique; E no PC). Abaixo da mira, no centro (longe do arco
+   de botões da direita). Alvo de toque: 48 px de altura. */
+#pickHint { left: 50%; top: calc(50% + 34px); transform: translateX(-50%); pointer-events: auto; cursor: pointer; touch-action: none;
+  display: flex; align-items: center; gap: 9px; min-height: 48px; max-width: calc(100vw - 2 * 200px); min-width: 120px; padding: 0 18px 0 12px;
+  white-space: nowrap; overflow: hidden; background: rgba(13,15,11,.84); border-radius: 3px;
+  box-shadow: inset 3px 0 0 var(--hazard), inset 0 0 0 1px rgba(233,228,212,.22), 0 2px 10px rgba(0,0,0,.45);
+  --cn: rgba(232,185,35,.95);
+  background-image: linear-gradient(var(--cn), var(--cn)), linear-gradient(var(--cn), var(--cn)), linear-gradient(var(--cn), var(--cn)), linear-gradient(var(--cn), var(--cn));
+  background-size: 9px 2px, 2px 9px, 9px 2px, 2px 9px; background-repeat: no-repeat;
+  background-position: right 0 top 0, right 0 top 0, right 0 bottom 0, right 0 bottom 0;
+  animation: pillIn .14s ease-out; }
+@keyframes pillIn { from { opacity: 0; transform: translateX(-50%) translateY(6px); } to { opacity: 1; transform: translateX(-50%); } }
+#pickHint[hidden] { display: none; }
+#pickHint .pv { font-size: 19px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: #f2ecd9; overflow: hidden; text-overflow: ellipsis; }
+#pickHint .pm { font-size: 15px; color: var(--muted); font-variant-numeric: tabular-nums; display: flex; gap: 6px; align-items: baseline; }
+#pickHint > svg { width: 28px; height: 28px; flex: none; }
+#pickHint kbd { font-family: inherit; font-size: 15px; line-height: 1; color: #1a1a12; background: var(--hazard); border-radius: 3px; min-width: 24px; height: 24px; display: grid; place-items: center; font-weight: 700; flex: none; }
+#pickHint em { font-style: normal; font-size: 14px; color: var(--muted); } #pickHint em.bad { color: #ff8a7a; }
+#pickHint.full { box-shadow: inset 3px 0 0 #d4483b, inset 0 0 0 1px rgba(212,72,59,.7), 0 2px 10px rgba(0,0,0,.45); --cn: rgba(212,72,59,.95); }
+#pickHint.press, #pickHint:active { background-color: rgba(232,185,35,.30); }
+#pickHint:focus-visible { outline: 2px solid var(--hazard); outline-offset: 2px; }
+/* construção de baú (Etapa 3): aviso da prévia + botões que só aparecem construindo */
+#buildHint { right: calc(50% + 22px); top: calc(50% + 6px); /* à esquerda da mira: o lado direito tem os botões de construção */ background: var(--glass2); border-radius: 6px; box-shadow: inset 0 0 0 1px rgba(63,209,106,.7); padding: 6px 10px 7px; display: grid; gap: 2px; white-space: nowrap; }
+#buildHint.bad { box-shadow: inset 0 0 0 1px rgba(224,70,58,.8); }
+#buildHint b { font-size: 15px; font-weight: 600; }
+#buildHint .a { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: #7fe39b; }
+#buildHint.bad .a { color: #ff9a8f; }
+#buildHint .a svg { width: 15px; height: 15px; }
+.tb.bld { display: none; }
+body.building .tb.bld { display: grid; }
+body.building #bAtk, body.building #bBomb, body.building #pickHint { display: none !important; } /* construindo: sem pílula de ação (era o #bUse) */
+.tb.bld > span { position: absolute; bottom: -17px; left: 50%; transform: translateX(-50%); font-size: 12px; font-weight: 600; letter-spacing: .08em; text-shadow: 0 1px 2px #000, 0 0 4px #000; pointer-events: none; }
+#bBuildOk { width: 82px; height: 82px; right: calc(var(--sr) + 8px); bottom: calc(var(--sb) + 18px); background: rgba(20,60,32,.55); box-shadow: inset 0 0 0 2px rgba(63,209,106,.85); color: #7fe39b; }
+#bBuildOk.off { opacity: .45; }
+#bBuildRot { width: 64px; height: 64px; right: calc(var(--sr) + 184px); bottom: calc(var(--sb) + 58px); }
+#bBuildX { width: 52px; height: 52px; right: calc(var(--sr) + 22px); bottom: calc(var(--sb) + 124px); }
+
+/* controles de toque (polegar direito em arco ao redor do ATACAR) */
+#touch { position: fixed; inset: 0; display: none; z-index: 2; }
+body.mobile #touch { display: block; }
+#stickZone { position: absolute; left: 0; top: 0; width: 45%; height: 100%; }
+#lookZone { position: absolute; right: 0; top: 0; width: 55%; height: 100%; }
+#stick { position: absolute; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px rgba(233,228,212,.3); background: rgba(0,0,0,.2); display: none; pointer-events: none; }
+#knob { position: absolute; left: 35px; top: 35px; width: 50px; height: 50px; border-radius: 50%; background: rgba(233,228,212,.35); }
+#joyHint { position: absolute; left: calc(var(--sl) + 30px); bottom: calc(var(--sb) + 30px); width: 112px; height: 112px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px rgba(233,228,212,.2); background: radial-gradient(circle, rgba(0,0,0,.06), rgba(0,0,0,.18)); pointer-events: none; }
+#joyHint::after { content: ""; position: absolute; left: 33px; top: 33px; width: 46px; height: 46px; border-radius: 50%; background: rgba(233,228,212,.16); box-shadow: inset 0 0 0 1.5px rgba(233,228,212,.28); }
+.tb { position: absolute; border-radius: 50%; background: var(--glass); box-shadow: inset 0 0 0 1.5px var(--edge2); color: var(--ink); display: grid; place-items: center; touch-action: none; }
+.tb > .bi { width: 46%; height: 46%; display: block; pointer-events: none; }
+.tb.on { background: rgba(232, 185, 35, .28); box-shadow: inset 0 0 0 2px var(--hazard); color: var(--hazard); }
+.tb:active, .tb.press { background: rgba(233,228,212,.28); }
+.tb.hide { display: none; }
+.tb small { position: absolute; right: -3px; top: -3px; min-width: 18px; height: 18px; border-radius: 9px; background: var(--hazard); color: #1a1a12; font-size: 12px; font-weight: 600; display: grid; place-items: center; padding: 0 4px; pointer-events: none; }
+#bAtk { width: 82px; height: 82px; right: calc(var(--sr) + 8px); bottom: calc(var(--sb) + 18px); background: rgba(48,14,12,.5); box-shadow: inset 0 0 0 2px rgba(212,72,59,.8); }
+#bJump { width: 60px; height: 60px; right: calc(var(--sr) + 108px); bottom: calc(var(--sb) + 2px); }
+#bRun { width: 56px; height: 56px; right: calc(var(--sr) + 106px); bottom: calc(var(--sb) + 88px); }
+#bBomb { width: 52px; height: 52px; right: calc(var(--sr) + 22px); bottom: calc(var(--sb) + 124px); }
+#bLight { width: 48px; height: 48px; right: calc(var(--sr) + 184px); bottom: calc(var(--sb) + 146px); }
+body.mobile #weapon { bottom: calc(var(--sb) + 56px); }
+
+/* menus */
+.screen { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; background: radial-gradient(ellipse at 50% 35%, rgba(17,20,15,.55), rgba(17,20,15,.96));
+  padding-block: 16px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); overflow-y: auto; }
+.card { width: min(520px, 100%); display: grid; gap: 14px; }
+h1 { font-family: var(--font-display); font-weight: 400; font-size: clamp(44px, 11vw, 84px); line-height: .9; margin: 0; letter-spacing: .02em; text-wrap: balance; }
+h1 em { font-style: normal; color: var(--blood); }
+.tag { margin: 0; font-size: 17px; color: var(--muted); max-width: 46ch; line-height: 1.35; }
+.coords { font-size: 12px; letter-spacing: .14em; color: var(--hazard); text-transform: uppercase; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+button.big { font-family: var(--font-display); font-size: 24px; letter-spacing: .05em; padding: 12px 34px; color: #160d0b; background: var(--hazard);
+  border: 0; border-radius: 2px; cursor: pointer; box-shadow: 0 0 0 3px rgba(232,185,35,.25); }
+button.big:focus-visible, select:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+button.big:disabled { opacity: .5; cursor: progress; }
+select { font: inherit; font-size: 16px; color: var(--ink); background: #1d211a; border: 1px solid var(--line); padding: 8px 10px; border-radius: 2px; }
+label.q { display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: 15px; }
+.help { font-size: 14px; color: var(--muted); line-height: 1.5; border-top: 1px solid var(--line); padding-top: 10px; }
+.help b { color: var(--ink); font-weight: 600; }
+.cred { font-size: 10px; color: var(--muted); line-height: 1.35; margin-top: 8px; opacity: .8; }
+#loadTxt { font-size: 14px; color: var(--hazard); min-height: 1.2em; letter-spacing: .05em; }
+.stats2 { font-size: 20px; display: grid; gap: 4px; }
+.stats2 b { font-family: var(--font-display); font-weight: 400; color: var(--hazard); }
+/* modo de diagnóstico geográfico (escondido por padrão) */
+#compass { top: calc(var(--st) + 32px); left: 50%; transform: translateX(-50%); width: min(340px, 60vw); text-align: center; }
+#compass canvas { width: 100%; height: auto; display: block; border: 1px solid var(--line); border-radius: 2px; }
+#cmpDeg { font-family: var(--font-display); font-size: 15px; text-shadow: 0 1px 3px #000; }
+#diag { top: calc(126px + env(safe-area-inset-top, 0px)); left: max(12px, env(safe-area-inset-left, 0px)); width: min(330px, 44vw);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 3px; padding: 8px 10px; display: grid; gap: 5px;
+  font-size: 13px; line-height: 1.3; pointer-events: auto; max-height: calc(100vh - 140px); overflow-y: auto; }
+#diag h2 { margin: 0; font-family: var(--font-display); font-weight: 400; font-size: 14px; letter-spacing: .06em; color: var(--hazard); }
+#diag .k { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+#diag .v { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+#diag .v span { color: var(--muted); }
+#diag .big { font-family: var(--font-display); font-size: 17px; letter-spacing: .02em; }
+#diag .ok { color: #8fd17a; font-weight: 600; } #diag .gen { color: #f0a050; font-weight: 600; }
+#diag .warn { color: #ff8a7a; }
+#diag .row { display: flex; gap: 6px; flex-wrap: wrap; }
+#diag button, #diag a { font: inherit; font-size: 12px; color: var(--ink); background: #2a2f25; border: 1px solid var(--line); border-radius: 2px; padding: 5px 8px; cursor: pointer; text-decoration: none; }
+#diag button:focus-visible, #diag a:focus-visible, .tpItem:focus-visible { outline: 2px solid var(--hazard); outline-offset: 2px; }
+#dCopyBox { font: inherit; font-size: 11px; width: 100%; background: #111; color: var(--ink); border: 1px solid var(--line); }
+#diag .src { font-size: 10px; color: var(--muted); }
+#dlabels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+.dlabel { position: absolute; left: 0; top: 0; background: rgba(17,20,15,.8); color: var(--ink); border: 1px solid var(--hazard); font-size: 12px; padding: 2px 6px; border-radius: 2px; white-space: nowrap; }
+body.diag .hud { z-index: 5; }
+#tpList { z-index: 20; background: rgba(17,20,15,.97); } /* painel acima dos controles de toque; o resto do HUD deixa o toque passar */
+#tpList .card { max-height: 100%; }
+#tpSearch { font: inherit; font-size: 16px; padding: 8px 10px; background: #1d211a; color: var(--ink); border: 1px solid var(--line); border-radius: 2px; width: 100%; }
+#tpItems { display: grid; gap: 4px; max-height: 55vh; overflow-y: auto; }
+.tpItem { text-align: left; font: inherit; color: var(--ink); background: #1d211a; border: 1px solid var(--line); border-radius: 2px; padding: 7px 10px; cursor: pointer; display: grid; gap: 1px; }
+.tpItem span { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* celular: faixa compacta junto da bússola + tela de detalhes com rolagem */
+#diagMini { display: none; }
+body.mobile #compass { top: calc(var(--st) + 30px); width: min(420px, calc(100vw - 2 * (30px + min(200px, 34vw)))); }
+body.mobile #compass canvas { height: 20px; }
+body.mobile #cmpDeg { display: none; }
+body.mobile #diagMini { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 6px; margin-top: 2px;
+  background: rgba(17,20,15,.78); border: 1px solid var(--line); border-radius: 2px; padding: 1px 4px; text-align: left; }
+#dMiniLL { font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#dMiniRoad { grid-column: 1 / -1; font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#dMore { pointer-events: auto; font: inherit; font-size: 11px; font-weight: 600; color: #160d0b; background: var(--hazard); border: 0; border-radius: 2px; padding: 2px 8px; }
+#diagSheet { z-index: 15; background: rgba(17,20,15,.96); align-items: start; padding-top: env(safe-area-inset-top, 0px); }
+#diagSheet .card { gap: 10px; }
+#diagSheet .sheetBar { display: flex; justify-content: space-between; align-items: center; gap: 10px; position: sticky; top: 0; background: rgba(17,20,15,.98); padding-block: 4px; z-index: 1; }
+#diagSheet .sheetBar h2 { margin: 0; font-family: var(--font-display); font-weight: 400; font-size: 18px; color: var(--hazard); }
+#dSheetClose { font: inherit; font-size: 15px; font-weight: 600; color: #160d0b; background: var(--hazard); border: 0; border-radius: 2px; padding: 8px 16px; }
+#diagSheet #diag { position: static; display: grid; width: auto; max-height: none; overflow: visible; font-size: 14px; gap: 8px; padding: 10px 12px; }
+#diagSheet #diag h2 { display: none; }
+#diagSheet #diag .src { display: block; font-size: 11px; }
+#diagSheet #diag button, #diagSheet #diag a { font-size: 14px; padding: 8px 12px; }
+/* ---------------------------------------------------------------------------------------------------------------
+   HUD v2 — inventário (2026-12-07). Estilo próprio inspirado no Rust (painéis escuros semitransparentes, cantos marcados,
+   caixa alta limpa, acentos âmbar/ferrugem e verde militar/azul aço) com a organização em grade do Resident Evil
+   (cada item ocupa w×h células e pode girar). Sem arte, ícones ou fontes de nenhum dos dois jogos.
+   --s = lado da célula; Redmi deitado: ≥ 44 px nos dois modos. */
+#invPanel { --amb: #e8b923; --fer: #c8552f; --mil: #7f9a52; --aco: #6f9bbd; --ok: #4fd16a; --bad: #e0463a; --gp: 2px; --pnl: rgba(22,24,20,.74);
+  z-index: 18; display: block; background: radial-gradient(ellipse at 50% 30%, rgba(14,16,12,.80), rgba(6,7,5,.93));
+  padding: var(--st) var(--sr) calc(4px + var(--sab) / 2) var(--sl); overflow: hidden; opacity: 1; transition: opacity .16s ease-out; }
+#invPanel[hidden] { display: block !important; visibility: hidden; opacity: 0; pointer-events: none; transition: none; }
+#invPanel:not([hidden]) .invCard { animation: invIn .18s ease-out; }
+@keyframes invIn { from { opacity: 0; transform: translateY(10px) scale(.985); } to { opacity: 1; transform: none; } }
+body.invopen #touch, body.invopen .hud { display: none !important; } /* com o inventário aberto, os controles de jogo somem */
+.invCard { position: relative; height: 100%; max-width: 1120px; margin: 0 auto; display: grid; grid-template-rows: 44px minmax(0, 1fr); gap: 6px; }
+/* cabeçalho: abas + fechar */
+.invHead { display: flex; align-items: stretch; gap: 8px; min-width: 0; }
+.tabs { display: flex; gap: 2px; min-width: 0; }
+.tabs button { font: inherit; font-size: 16px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: #a7a290; background: rgba(22,24,20,.6);
+  border: 0; box-shadow: inset 0 0 0 1px rgba(233,228,212,.10); border-radius: 2px; min-height: 44px; padding: 0 16px; cursor: pointer; touch-action: manipulation; white-space: nowrap; }
+.tabs button.on { color: #f2ecd9; background: rgba(232,185,35,.12); box-shadow: inset 0 -3px 0 var(--amb), inset 0 0 0 1px rgba(232,185,35,.35); }
+.tabs button:focus-visible, .invCard button:focus-visible { outline: 2px solid var(--amb); outline-offset: 2px; }
+.headLbl { display: none; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: #cfe0b6; padding: 0 2px; white-space: nowrap; }
+.headLbl em, .gridLbl em { font-style: normal; letter-spacing: .04em; color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.headLbl.aco { color: #b9d3e8; }
+#invClose { margin-left: auto; font: inherit; font-size: 16px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: #160d0b; background: var(--amb); border: 0; border-radius: 2px;
+  min-height: 44px; min-width: 96px; padding: 0 14px 0 10px; display: flex; gap: 6px; align-items: center; justify-content: center; cursor: pointer; touch-action: manipulation; }
+#invClose > i { width: 18px; height: 18px; display: block; }
+/* painéis com cantos marcados */
+.pnl { position: relative; background: var(--pnl); box-shadow: inset 0 0 0 1px rgba(233,228,212,.09); border-radius: 2px; padding: 6px; min-width: 0; --cn: rgba(232,185,35,.85);
+  background-image: linear-gradient(var(--cn), var(--cn)), linear-gradient(var(--cn), var(--cn)), linear-gradient(var(--cn), var(--cn)), linear-gradient(var(--cn), var(--cn)),
+    linear-gradient(var(--cn), var(--cn)), linear-gradient(var(--cn), var(--cn)), linear-gradient(var(--cn), var(--cn)), linear-gradient(var(--cn), var(--cn));
+  background-size: 10px 2px, 2px 10px, 10px 2px, 2px 10px, 10px 2px, 2px 10px, 10px 2px, 2px 10px; background-repeat: no-repeat;
+  background-position: left top, left top, right top, right top, left bottom, left bottom, right bottom, right bottom; }
+.pnl.mil { --cn: rgba(127,154,82,.95); } .pnl.aco { --cn: rgba(111,155,189,.95); background-color: rgba(18,24,30,.76); }
+.gridLbl { font-size: 13px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: #cfe0b6; display: flex; justify-content: space-between; gap: 10px; height: 18px; align-items: center; padding: 0 2px; }
+/* corpo da aba Inventário */
+.invBody { --s: clamp(36px, calc((100vh - 112px - var(--sat) - var(--sab)) / 6), 56px);
+  min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) max-content 124px; grid-template-areas: "info bag acts"; gap: 8px; align-items: start; justify-content: center; }
+#invInfo { grid-area: info; justify-self: end; width: 100%; max-width: 260px; min-width: 0; box-sizing: border-box; } /* a ficha fica com a sobra da largura (janela estreita não empurra a grade) */ #invCol { grid-area: bag; } #chestWrap { grid-area: chest; } #invActs { grid-area: acts; }
+#invCol, #chestWrap { display: grid; gap: 4px; justify-items: start; }
+/* grade: células (botões) + itens por cima (sem toque) + prévia do lugar (verde/vermelha) */
+.ggrid { position: relative; display: grid; grid-template-columns: repeat(var(--cols), var(--s)); grid-auto-rows: var(--s); gap: var(--gp); touch-action: none; }
+.slot { grid-row: var(--y); grid-column: var(--x); position: relative; width: var(--s); height: var(--s); padding: 0; margin: 0; font: inherit; border: 0; border-radius: 1px; cursor: pointer;
+  background: rgba(233,228,212,.045); box-shadow: inset 0 0 0 1px rgba(233,228,212,.08); touch-action: none; }
+.slot:hover { background: rgba(233,228,212,.09); }
+.it { grid-row: var(--y) / span var(--h); grid-column: var(--x) / span var(--w); position: relative; z-index: 1; pointer-events: none; overflow: hidden; border-radius: 2px;
+  --tc: rgba(163,169,174,.8); --tb: rgba(163,169,174,.18); background: linear-gradient(180deg, var(--tb), rgba(0,0,0,.28)); box-shadow: inset 0 0 0 1.5px var(--tc); }
+.it .art { position: absolute; left: 50%; top: 50%; width: calc(100% - 8px); height: calc(100% - 8px); transform: translate(-50%, -50%); }
+.it.r1 .art { width: calc(var(--bh) - 8px); height: calc(var(--bw) - 8px); transform: translate(-50%, -50%) rotate(90deg); }
+.iart { display: block; width: 100%; height: 100%; overflow: visible; }
+.iart.diag { transform: rotate(-38deg) scale(1.28); } .iart.diag.tall { transform: rotate(38deg) scale(1.28); }
+.it .q { position: absolute; right: 3px; bottom: 1px; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; color: #f2ecd9; text-shadow: 0 1px 2px #000, 0 0 3px #000; }
+.it .hk { position: absolute; left: 3px; top: 1px; font-size: 11px; font-weight: 700; color: #160d0b; background: var(--amb); border-radius: 2px; padding: 0 3px; line-height: 14px; }
+.it .eq { position: absolute; right: 3px; top: 2px; font-size: 10px; font-weight: 700; color: var(--amb); letter-spacing: .08em; text-shadow: 0 1px 2px #000; }
+.it .du { position: absolute; left: 3px; right: 3px; bottom: 2px; height: 3px; background: rgba(0,0,0,.55); border-radius: 1px; }
+.it .du > i { display: block; height: 100%; background: var(--ok); border-radius: 1px; }
+/* tipo do item = cor da borda (arma ferrugem, munição âmbar, comida verde, médico marfim, explosivo laranja, material madeira, ferramenta aço) */
+.it.cat-arma { --tc: rgba(208,80,62,.85); --tb: rgba(208,80,62,.20); } .it.cat-municao { --tc: rgba(232,185,35,.85); --tb: rgba(232,185,35,.18); }
+.it.cat-comida { --tc: rgba(143,191,74,.85); --tb: rgba(143,191,74,.18); } .it.cat-medico { --tc: rgba(230,225,211,.85); --tb: rgba(230,225,211,.14); }
+.it.cat-explosivo { --tc: rgba(255,122,61,.85); --tb: rgba(255,122,61,.18); } .it.cat-material { --tc: rgba(179,155,120,.85); --tb: rgba(179,155,120,.18); }
+.it.cat-ferramenta { --tc: rgba(111,155,189,.9); --tb: rgba(111,155,189,.20); }
+.it.sel { box-shadow: inset 0 0 0 2px var(--amb), 0 0 0 1px rgba(232,185,35,.45); }
+.it.hold { box-shadow: inset 0 0 0 2px var(--amb), 0 0 10px rgba(232,185,35,.55); animation: holdPulse 1s ease-in-out infinite alternate; }
+@keyframes holdPulse { to { box-shadow: inset 0 0 0 2px #fff3c4, 0 0 14px rgba(232,185,35,.75); } }
+.it.nao { animation: nao .26s ease-in-out; }
+@keyframes nao { 20% { transform: translateX(-4px); } 40% { transform: translateX(4px); } 60% { transform: translateX(-3px); } 80% { transform: translateX(2px); } }
+.ghost { grid-row: var(--y) / span var(--h); grid-column: var(--x) / span var(--w); z-index: 2; pointer-events: none; border-radius: 2px; position: relative; overflow: hidden; }
+.ghost.ok { background: rgba(79,209,106,.22); box-shadow: inset 0 0 0 2px var(--ok); } .ghost.bad { background: rgba(224,70,58,.24); box-shadow: inset 0 0 0 2px var(--bad); }
+.ghost .art { position: absolute; left: 50%; top: 50%; width: calc(100% - 8px); height: calc(100% - 8px); transform: translate(-50%, -50%); opacity: .55; }
+.ghost.r1 .art { width: calc(var(--bh) - 8px); height: calc(var(--bw) - 8px); transform: translate(-50%, -50%) rotate(90deg); }
+/* barra de atalhos 1–6 (aponta para itens da mochila) */
+.hotRow { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
+.hotRow .hk { font-size: 12px; font-weight: 600; letter-spacing: .1em; color: var(--muted); writing-mode: vertical-rl; transform: rotate(180deg); }
+#hotGrid { display: grid; grid-template-columns: repeat(6, var(--s)); gap: var(--gp); }
+.hslot { position: relative; width: var(--s); height: var(--s); padding: 0; border: 0; border-radius: 2px; cursor: pointer; touch-action: manipulation; font: inherit; color: var(--ink);
+  background: rgba(233,228,212,.05); box-shadow: inset 0 0 0 1px rgba(232,185,35,.28); }
+.hslot > svg { position: absolute; left: 18%; top: 18%; width: 64%; height: 64%; }
+.hslot .n { position: absolute; left: 3px; top: 1px; font-size: 11px; color: var(--amb); font-weight: 700; }
+.hslot .q { position: absolute; right: 3px; bottom: 1px; font-size: 13px; font-weight: 700; text-shadow: 0 1px 2px #000; }
+.hslot.eq { background: rgba(232,185,35,.16); box-shadow: inset 0 0 0 2px var(--amb); }
+.hslot.gone > svg { opacity: .3; }
+#invPanel.pickhot .hslot { box-shadow: inset 0 0 0 2px var(--ok); animation: holdPulse .8s ease-in-out infinite alternate; }
+/* ficha (examinar o item) */
+#invInfo { display: grid; gap: 4px; align-content: start; --cn: rgba(232,185,35,.85); }
+.fpic { height: clamp(70px, calc(100vh - 290px), 130px); border-radius: 2px; display: grid; place-items: center; overflow: hidden;
+  background: radial-gradient(ellipse at 50% 55%, rgba(232,185,35,.22), rgba(200,85,47,.08) 45%, rgba(0,0,0,.35) 75%); box-shadow: inset 0 0 0 1px rgba(233,228,212,.08); }
+.fpic > svg { width: 82%; height: 82%; filter: drop-shadow(0 6px 6px rgba(0,0,0,.55)); }
+.fpic.long > svg { width: 92%; }
+#invName { font-size: 19px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #f2ecd9; line-height: 1.1; }
+.fcat { display: flex; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); letter-spacing: .08em; text-transform: uppercase; }
+.fcat i { width: 10px; height: 10px; border-radius: 1px; display: block; }
+#invDesc { font-size: 15px; line-height: 1.25; color: #d8d2bf; }
+#invMeta { font-size: 14px; color: #b9b39f; }
+.fdur { display: grid; grid-template-columns: auto 1fr; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); }
+.fdur b { height: 5px; background: rgba(0,0,0,.5); border-radius: 2px; overflow: hidden; } .fdur b > i { display: block; height: 100%; background: var(--ok); }
+/* ações (aparecem ao SEGURAR um item): lado direito, onde ficam os controles de jogo */
+#invActs { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; align-content: start; }
+#invActs button { grid-column: span 2; font: inherit; font-size: 15px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: #f2ecd9; min-height: 48px; padding: 0 8px;
+  background: rgba(22,24,20,.82); border: 0; border-radius: 2px; box-shadow: inset 0 0 0 1px rgba(233,228,212,.2); cursor: pointer; touch-action: manipulation; }
+#invActs button.half { grid-column: span 1; font-size: 13px; letter-spacing: .04em; }
+#invActs button.pri { background: rgba(79,209,106,.16); box-shadow: inset 0 0 0 1.5px var(--ok); color: #bff3cb; }
+#invActs button.warn { box-shadow: inset 0 0 0 1.5px var(--fer); color: #ffb49c; }
+#invActs button.amb { background: rgba(232,185,35,.16); box-shadow: inset 0 0 0 1.5px var(--amb); color: #ffe28a; }
+#invActs button:disabled { opacity: .35; cursor: default; }
+#invActs .actTip { grid-column: span 2; font-size: 14px; color: var(--muted); line-height: 1.3; padding: 4px 2px; }
+#invActs [hidden] { display: none !important; }
+.xrow { grid-column: span 2; display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+.xrow span { grid-column: 1 / -1; font-size: 13px; color: #b9d3e8; letter-spacing: .06em; text-transform: uppercase; }
+#invActs .xrow button { grid-column: auto; font-size: 14px; letter-spacing: .04em; box-shadow: inset 0 0 0 1.5px var(--aco); color: #cfe3f2; background: rgba(18,24,30,.85); }
+#invActs .xrow button > i, #invActs .xrow button > svg { width: 14px; height: 14px; display: inline-block; vertical-align: -2px; } /* a seta do TUDO é um svg direto: sem tamanho ele crescia e esticava a faixa */
+/* aviso curto (não ocupa lugar) */
+#invMsg { position: absolute; left: 50%; top: 50px; transform: translateX(-50%); z-index: 5; pointer-events: none; font-size: 15px; font-weight: 600; color: #160d0b; background: var(--amb);
+  padding: 3px 12px; border-radius: 2px; white-space: nowrap; max-width: 90%; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 2px 10px rgba(0,0,0,.5); }
+#invMsg:empty { display: none; } #invMsg.bad { background: var(--bad); color: #fff; }
+/* baú aberto: mochila + baú lado a lado; ficha curta e ações numa faixa embaixo */
+#invPanel.chest .headLbl { display: flex; position: absolute; left: 2px; top: -36px; height: 30px; } /* rótulo em cima de cada grade, na faixa do Fechar */ #invPanel.chest .tabs, #invPanel.chest #invCol > .gridLbl { display: none; }
+#invPanel.chest .invBody { --s: clamp(30px, min(calc((100vh - 120px - var(--sat) - var(--sab)) / 6), calc((100vw - var(--sl) - var(--sr) - 54px) / 18)), 52px);
+  grid-template-columns: auto auto; grid-template-rows: auto 48px; grid-template-areas: "bag chest" "info acts"; gap: 4px 10px; } /* faixa de baixo com altura fixa */
+#invPanel.chest .pnl { padding: 3px; } #invPanel.chest #invInfo, #invPanel.chest #invActs { contain: inline-size; min-width: 0; } /* faixa de baixo não alarga as colunas (e não fica alta) */
+#invPanel.chest #invInfo { max-width: none; justify-self: stretch; grid-template-columns: 44px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 8px; row-gap: 0; align-items: center; min-height: 44px; padding: 0 3px; }
+#invPanel.chest .fpic { grid-row: span 2; height: 42px; } #invPanel.chest #invName { font-size: 15px; line-height: 1.15; }
+#invPanel.chest #invDesc { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#invPanel.chest .fcat, #invPanel.chest #invMeta, #invPanel.chest .fdur { display: none; }
+#invPanel.chest #invActs { display: flex; gap: 5px; align-items: stretch; }
+#invPanel.chest #invActs button { min-height: 48px; flex: 1 1 0; min-width: 48px; font-size: 13px; letter-spacing: .05em; padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#invPanel.chest .xrow { display: flex; gap: 5px; flex: 2 1 0; align-items: stretch; } #invPanel.chest .xrow span { display: none; }
+#invPanel.chest .actTip { display: none; }
+#invPanel.chest .hotRow, #invPanel.chest #aHot { display: none; } /* com o baú aberto os atalhos ficam na tela do inventário (sem espaço na altura) */
+#invPanel.chest.hold #invInfo { display: none; } #invPanel.chest.hold #invActs { grid-column: 1 / -1; }
+/* aba Fabricação: lista de receitas */
+.paneX { min-height: 0; display: grid; justify-content: center; align-content: start; gap: 8px; overflow-y: auto; }
+.rcp { width: min(720px, calc(100vw - var(--sl) - var(--sr) - 24px)); display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; gap: 6px 14px; align-items: center; padding: 10px 12px; }
+.rcp .rpic { grid-row: span 2; width: 96px; height: 80px; display: grid; place-items: center; color: var(--amb);
+  background: radial-gradient(ellipse at 50% 55%, rgba(232,185,35,.2), rgba(0,0,0,.3) 75%); border-radius: 2px; }
+.rcp .rpic svg { width: 62%; height: 62%; }
+.rcp h3 { margin: 0; font-size: 19px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: #f2ecd9; }
+.rcp p { margin: 0; font-size: 14px; color: #b9b39f; }
+.rcp .ings { grid-column: 2; display: flex; flex-wrap: wrap; gap: 6px; }
+.ing { display: flex; align-items: center; gap: 6px; padding: 3px 8px 3px 3px; background: rgba(233,228,212,.06); border-radius: 2px; box-shadow: inset 0 0 0 1px rgba(233,228,212,.1); font-size: 15px; }
+.ing > svg { width: 30px; height: 30px; } .ing b { font-variant-numeric: tabular-nums; } .ing.ok b { color: #9fe3ae; } .ing.falta b { color: #ff9a8f; } .ing em { font-style: normal; font-size: 12px; color: var(--muted); }
+#invBuild { grid-row: 1 / span 2; grid-column: 3; font: inherit; font-size: 17px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; min-height: 52px; min-width: 132px; padding: 0 16px;
+  color: #160d0b; background: var(--ok); border: 0; border-radius: 2px; cursor: pointer; touch-action: manipulation; display: flex; gap: 8px; align-items: center; justify-content: center; }
+#invBuild.off { background: rgba(233,228,212,.12); color: var(--muted); box-shadow: inset 0 0 0 1px rgba(233,228,212,.2); }
+#invBuild > i { width: 20px; height: 20px; display: block; }
+.soon { width: min(520px, calc(100vw - var(--sl) - var(--sr) - 24px)); padding: 28px 20px; text-align: center; font-size: 22px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); --cn: rgba(111,155,189,.95); }
+.soon em { display: block; margin-top: 6px; font-style: normal; font-size: 15px; letter-spacing: .04em; text-transform: none; color: #8f8a78; }
+/* telas baixas (iPhone com barras do Safari): botões continuam ≥ 44 px; ficha menor */
+@media (max-height: 360px) {
+  #invActs button, #invPanel.chest #invActs button { min-height: 44px; }
+  #pickHint { top: calc(50% + 18px); min-height: 44px; } /* tela baixa: a pílula não encosta no nome da arma */
+  #invPanel.chest .invBody { grid-template-rows: auto 44px; --s: clamp(30px, min(calc((100vh - 132px - var(--sat) - var(--sab)) / 6), calc((100vw - var(--sl) - var(--sr) - 54px) / 18)), 52px); }
+  #invPanel:not(.chest) .invBody { --s: clamp(30px, calc((100vh - 136px - var(--sat) - var(--sab)) / 6), 56px); } /* rótulo + 5 linhas + atalhos cabem */
+  #invPanel:not(.chest) #invDesc { font-size: 13px; } #invPanel:not(.chest) .fdur { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { #invPanel, #invPanel:not([hidden]) .invCard, .it.hold, .it.nao, #invPanel.pickhot .hslot { transition: none; animation: none; } }
+@media (max-height: 480px) { .help { display: none; } h1 { font-size: 48px; } }
+@media (prefers-reduced-motion: reduce) { .bar > i, #msg, #vig { transition: none; } #pickHint { animation: none; } }
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Barlow+Condensed:wght@400;600&display=swap">
+
+<canvas id="c"></canvas>
+
+<div class="hud" id="hud" hidden>
+  <div id="stats" class="glass">
+    <div class="st" id="stHp"><i data-ic="heart" style="color:var(--hp)"></i><div class="bar" id="hpb"><i></i></div><span id="hpv">100</span></div>
+    <div class="st" id="stFd"><i data-ic="food" style="color:var(--fd)"></i><div class="bar" id="fdb"><i></i></div><span id="fdv">100</span></div>
+    <div class="st" id="stSt"><i data-ic="lung" style="color:var(--sm)"></i><div class="bar" id="stb"><i></i></div><span id="stv">100</span></div>
+  </div>
+  <div id="topc" class="glass"><canvas id="hcmp" width="460" height="36"></canvas><div id="clock"><i id="clockIc" data-ic="sun"></i><span id="clockTxt">Dia 1 · 08:00</span><em id="street"></em></div></div>
+  <div id="topr"><button type="button" class="mini" id="bInv" aria-label="Inventário (I)" title="Inventário (I)"><i data-ic="bag"></i></button><button type="button" class="mini" id="bMenu" aria-label="Menu" title="Menu"><i data-ic="menu"></i></button><canvas id="mm" width="160" height="160"></canvas></div>
+  <div id="menuPop" hidden>
+    <div class="mh"><b>Menu</b><span id="menuInfo"></span></div>
+    <button type="button" id="mLight"><i data-ic="light"></i>Lanterna<em id="mLightSt">desligada</em></button>
+    <button type="button" id="bDiag"><i data-ic="diag"></i>Diagnóstico<em>DIAG</em></button>
+    <button type="button" id="mPause"><i data-ic="pause"></i>Pausar</button>
+    <button type="button" id="mClose"><i data-ic="x"></i>Fechar menu</button>
+  </div>
+  <div id="cross"></div>
+  <div id="msg"></div>
+  <div id="feed"></div>
+  <div id="vig"></div>
+  <div id="weapon"><b id="wname">Taco</b><span id="wammo"></span></div>
+  <div id="hotbar" class="glass"></div>
+  <div id="fps"></div>
+  <div id="compass" hidden><canvas id="cmp" width="480" height="56"></canvas><div id="cmpDeg"></div>
+    <div id="diagMini"><span id="dMiniLL"></span><button type="button" id="dMore">Detalhes</button><span id="dMiniRoad"></span></div></div>
+  <div id="diag" hidden>
+    <h2>Diagnóstico geográfico</h2>
+    <div><div class="k">Latitude, longitude</div><div class="v big" id="dLat"></div><div class="v warn" id="dWarn" hidden>Fora da área com dados reais</div></div>
+    <div class="row"><button type="button" id="dCopy">Copiar ponto</button><a id="dOsm" href="https://www.openstreetmap.org" target="_blank" rel="noopener">Ver no OpenStreetMap</a><button type="button" id="dGo">Ir para…</button><button type="button" id="dVisual" title="Ajuste visual (tecla V com o diagnóstico ligado)">Ajuste visual</button></div>
+    <textarea id="dCopyBox" rows="3" readonly hidden></textarea>
+    <div><div class="k">Mundo do jogo</div><div class="v" id="dXYZ"></div></div>
+    <div><div class="k">Interiores (casas que não couberam no desenho)</div><div class="v" id="dInt"></div></div>
+    <div><div class="k">Relógio (teste)</div><div class="v" id="dClock"></div>
+      <div class="row" style="margin-top:4px"><button type="button" id="dH1">+1 h</button><button type="button" id="dH6">+6 h</button><button type="button" id="dFast">Acelerar ×60</button></div></div>
+    <div><div class="k">Rumo (0° = norte)</div><div class="v" id="dHead"></div></div>
+    <div><div class="k">Rua mais próxima (OSM)</div><div class="v" id="dRoad"></div></div>
+    <div><div class="k">Referências reais mais próximas</div><div class="v" id="dLm"></div></div>
+    <div><div class="k">No centro da tela</div><div class="v" id="dLook"></div></div>
+    <div class="row"><button type="button" id="dNorth">Minimapa: gira</button></div>
+    <div class="src">Dados: © colaboradores do OpenStreetMap · Overture Maps Foundation · Google Open Buildings (CC BY 4.0) · Microsoft (ODbL) · contém dados Copernicus Sentinel-2 modificados (2026). Usos das lojas: Overture places (Meta, Microsoft, Foursquare). Coordenadas convertidas pela mesma fórmula usada para gerar o mapa.</div>
+  </div>
+  <div id="pickHint" role="button" aria-label="Usar" hidden></div>
+  <div id="buildHint" hidden></div>
+  <div id="attrib">© colaboradores do OpenStreetMap · Overture Maps Foundation · Google Open Buildings (CC BY 4.0) · Microsoft (ODbL) · Copernicus Sentinel-2</div>
+</div>
+
+<div id="touch">
+  <div id="stickZone"></div>
+  <div id="lookZone"></div>
+  <div id="joyHint"></div>
+  <div id="stick"><div id="knob"></div></div>
+  <div class="tb" id="bAtk" aria-label="Atacar"><i class="bi" data-ic="atk"></i></div>
+  <div class="tb" id="bJump" aria-label="Pular"><i class="bi" data-ic="jump"></i></div>
+  <div class="tb" id="bRun" aria-label="Correr"><i class="bi" data-ic="run"></i></div>
+  <div class="tb hide" id="bBomb" aria-label="Jogar dinamite"><i class="bi" data-ic="dyn"></i><small id="bombN">0</small></div>
+  <div class="tb hide" id="bLight" aria-label="Lanterna"><i class="bi" data-ic="light"></i></div>
+  <div class="tb bld" id="bBuildOk" aria-label="Construir aqui"><i class="bi" data-ic="check"></i><span>OK</span></div>
+  <div class="tb bld" id="bBuildRot" aria-label="Girar"><i class="bi" data-ic="rotate"></i><span>GIRAR</span></div>
+  <div class="tb bld" id="bBuildX" aria-label="Cancelar"><i class="bi" data-ic="x"></i><span>SAIR</span></div>
+</div>
+
+<div class="screen" id="menu">
+  <div class="card">
+    <div class="coords">27°38′S · 48°40′W — Centro de Palhoça, SC</div>
+    <h1>PALHOÇA <em>Z</em></h1>
+    <p class="tag">O surto começou na BR-101. Ache comida, quebre o que estiver no caminho e sobreviva o máximo de noites que conseguir.</p>
+    <div class="row">
+      <button class="big" id="play" disabled>Carregando…</button>
+      <label class="q" for="daylen">Dia dura
+        <select id="daylen">
+          <option value="10">10 min</option>
+          <option value="20">20 min</option>
+          <option value="30">30 min</option>
+          <option value="60">60 min</option>
+        </select>
+      </label>
+      <label class="q" for="quality">Gráficos
+        <select id="quality">
+          <option value="0">Leve</option>
+          <option value="1">Médio</option>
+          <option value="2">Alto</option>
+        </select>
+      </label>
+      <label class="q" for="sensSel">Mira
+        <select id="sensSel">
+          <option value="0.5">50%</option>
+          <option value="0.75">75%</option>
+          <option value="1">100%</option>
+          <option value="1.25">125%</option>
+          <option value="1.5">150%</option>
+          <option value="2">200%</option>
+        </select>
+      </label>
+      <label class="q" for="bobSel">Balanço
+        <select id="bobSel">
+          <option value="1">normal</option>
+          <option value="0.5">reduzido</option>
+          <option value="0">desligado</option>
+        </select>
+      </label>
+      <label class="q" for="narizSel" title="Ponta do nariz embaçada embaixo, no centro da tela">Nariz
+        <select id="narizSel">
+          <option value="1">ligado</option>
+          <option value="0">desligado</option>
+        </select>
+      </label>
+      <label class="q" for="desfSel" title="Laterais da tela embaçadas, como a visão periférica">Desfoque lateral
+        <select id="desfSel">
+          <option value="1">ligado</option>
+          <option value="0">desligado</option>
+        </select>
+      </label>
+      <label class="q" for="vegSel" title="Capim perto e quantas árvores aparecem com folhas (pouca = mais leve)">Vegetação
+        <select id="vegSel">
+          <option value="0">pouca</option>
+          <option value="1" selected>normal</option>
+          <option value="2">muita</option>
+        </select>
+      </label>
+      <label class="q" for="ventoSel" title="Riscos brancos leves passando no ar na direção do vento">Vento visível
+        <select id="ventoSel">
+          <option value="1">ligado</option>
+          <option value="0">desligado</option>
+        </select>
+      </label>
+      <label class="q" for="dirSel" title="Ajusta a imagem sozinho, comparando com fotos reais do litoral de SC">Diretor de Arte
+        <select id="dirSel">
+          <option value="1">ligado</option>
+          <option value="0" selected>desligado</option>
+        </select>
+      </label>
+    </div>
+    <div id="loadTxt"></div>
+    <div class="help" id="helpDesk"><b>PC:</b> WASD anda · Mouse mira · Clique ataca · Shift corre · Espaço pula · 1–6 barra rápida · Q troca arma · E usar (item, porta, baú) · I inventário · G joga dinamite · F lanterna · P diagnóstico (T +1 h, Y acelera) · Esc pausa</div>
+    <div class="help" id="helpMob"><b>Celular:</b> lado esquerdo move · lado direito mira · botão vermelho ataca · o aviso de ação (ex.: <b>ABRIR</b>, <b>PEGAR MAÇÃ</b>) aparece ao mirar em itens, portas e baús — toque nele · barra de baixo troca a arma · mochila (topo) abre o inventário · ≡ menu (lanterna, diagnóstico, pausa). Gire o celular deitado.</div>
+    <div class="cred" id="creditos">Mapa: © colaboradores do OpenStreetMap · Overture Maps Foundation · Google Open Buildings (CC BY 4.0) · Microsoft (ODbL) · contém dados Copernicus Sentinel-2 modificados (2026) · usos das lojas: Overture places (Meta, Microsoft, Foursquare). Mapa do jogo sob ODbL. Nomes de lojas são fictícios.</div>
+    <div class="help">A marreta derruba paredes. Sem apoio, o resto da casa desaba. Tiros e alarmes de carro atraem zumbis. À noite eles enxergam menos, mas aparecem muito mais.</div>
+  </div>
+</div>
+
+<div id="dlabels"></div>
+<div class="screen" id="diagSheet" hidden>
+  <div class="card">
+    <div class="sheetBar"><h2>Diagnóstico geográfico</h2><button type="button" id="dSheetClose">Fechar</button></div>
+    <div id="diagSheetBody"></div>
+  </div>
+</div>
+<div class="screen" id="invPanel" hidden>
+  <div class="invCard">
+    <div class="invHead">
+      <div class="tabs" role="tablist" aria-label="Telas">
+        <button type="button" role="tab" id="tabInv" data-tab="inv" class="on" aria-selected="true">Inventário</button>
+        <button type="button" role="tab" id="tabFab" data-tab="fab" aria-selected="false">Fabricação</button>
+        <button type="button" role="tab" id="tabHab" data-tab="hab" aria-selected="false">Habilidades</button>
+      </div>
+      <button type="button" id="invClose" aria-label="Fechar"><i data-ic="x"></i>Fechar</button>
+    </div>
+    <div class="invBody" id="paneInv" role="tabpanel">
+      <section class="pnl" id="invInfo" aria-live="polite"><div class="fpic" id="invPic"></div><div id="invName">Toque num item</div><div class="fcat" id="invCat"></div><div id="invDesc">Toque: ver o item. Segure: mover, girar, usar ou descartar.</div><div id="invMeta"></div><div class="fdur" id="invDur" hidden></div></section>
+      <section class="pnl mil" id="invCol"><div class="headLbl" id="headBag"><b>Mochila</b><em id="invUsed"></em></div><div class="gridLbl"><span id="invLbl">Mochila</span><em id="invCount"></em></div><div class="ggrid" id="invGrid" data-c="inv" style="--cols:8"></div><div class="hotRow"><span class="hk">Atalhos</span><div id="hotGrid"></div></div></section>
+      <section class="pnl aco" id="chestWrap" hidden><div class="headLbl aco" id="headChest"><b id="chestLbl">Baú</b><em id="chestUsed"></em></div><div class="ggrid" id="chestGrid" data-c="chest" style="--cols:10"></div></section>
+      <section id="invActs">
+        <div class="actTip" id="actTip">Segure um item para mover, girar, usar ou descartar.</div>
+        <button type="button" id="aRot" class="amb" hidden>Girar</button>
+        <button type="button" id="invUse" class="pri" hidden>Usar</button>
+        <button type="button" id="aHot" hidden>Atalho</button>
+        <button type="button" id="invDrop1" class="half warn" hidden>Descartar 1</button>
+        <button type="button" id="invDropAll" class="half warn" hidden>Descartar</button>
+        <div class="xrow" id="xferRow" hidden><span id="xferLbl">Guardar no baú:</span><button type="button" id="xOne">1</button><button type="button" id="xHalf">Metade</button><button type="button" id="xAll">Tudo<i data-ic="arr"></i></button></div>
+        <button type="button" id="aCancel" hidden>Cancelar</button>
+      </section>
+    </div>
+    <div class="paneX" id="paneFab" role="tabpanel" hidden><div id="fabList"></div></div>
+    <div class="paneX" id="paneHab" role="tabpanel" hidden><div class="pnl soon">Habilidades<em>Em breve.</em></div></div>
+    <div id="invMsg" role="status"></div>
+  </div>
+</div>
+
+<div class="screen" id="tpList" hidden>
+  <div class="card">
+    <h1 style="font-size:34px">IR PARA…</h1>
+    <label for="tpSearch" class="q">Lugares reais do OpenStreetMap</label>
+    <input id="tpSearch" type="search" placeholder="Buscar: praça, banco, escola…" autocomplete="off">
+    <div id="tpItems"></div>
+    <div class="row"><button class="big" id="tpClose" type="button">Voltar</button></div>
+  </div>
+</div>
+
+<div class="screen" id="over" hidden>
+  <div class="card">
+    <h1>VOCÊ <em>MORREU</em></h1>
+    <div class="stats2" id="overStats"></div>
+    <div class="row"><button class="big" id="again">Jogar de novo</button></div>
+  </div>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+  "rapier": "https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.21.0/dist/rapier.mjs"
+} }
+</script>
+<script type="module" src="js/main.js"></script>
