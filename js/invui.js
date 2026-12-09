@@ -10,6 +10,9 @@ import { TableLoot } from './loot.js';
 import { MESAS_VERSAO } from './furniture.js';
 import * as THREE from 'three';
 import { icon, itemIcon, itemSvg, itemArt } from './icons.js';
+import { armaDoItem, encaixar, tirar, statusDoItem, nomeTipo, proximoTipo, TIPOS_DO_CALIBRE, itemMunicao } from './armas_estado.js';
+import { ACESSORIOS, NOMES_SLOT, armasCompativeis } from './acessorios.js';
+import { ARMAS } from './armas_dados.js';
 
 const KEY = 'pz_inv_v1';
 const $ = (id) => document.getElementById(id);
@@ -29,7 +32,9 @@ export class InventoryUI {
       configurable: true, get: () => inv.count(id),
       set: (v) => { const d = Math.floor(v) - inv.count(id); if (d > 0) inv.add(id, d); else if (d < 0) inv.take(id, -d); },
     });
-    bind('ammo', 'municao_9mm'); bind('dyn', 'dinamite');
+    bind('dyn', 'dinamite');
+    // armas-v2: P.ammo = balas carregadas na arma de fogo equipada (só leitura; a munição de reserva é item da mochila)
+    Object.defineProperty(P, 'ammo', { configurable: true, get: () => { const e = P.fogo && P.fogo.entrada(); return e ? e.a.n : inv.count('municao_9mm'); }, set: () => {} });
     inv.onChange(() => { this.save(); this.render(); this.g.hudWeapon(); this._ensureWeapon(); });
     this.world.onChange(() => this.save());
     // mesa fixa do início: só no modo de teste (#teste no endereço). No jogo normal as mesas ficam dentro das casas.
@@ -79,7 +84,7 @@ export class InventoryUI {
     }
     if (s) { this.inv.load(s.inv); this.world.load(s.world); this.chestReport = this.chests.load(s.chests, { testMode: this.testMode, max: MAX_BUILT_CHESTS }); this.tableLoot.load(lootOk ? s.loot : null); this._settleItems();
       this._loadAtalhos(s); this._dropOverflow(); }
-    else { this.chestReport = this.chests.load([], { testMode: this.testMode }); this.inv.clear(); for (const [id, q] of STARTING_KIT) this.inv.add(id, q); this.world.load([]); this.tableLoot.load(null); this._spawnTestItems();
+    else { this.chestReport = this.chests.load([], { testMode: this.testMode }); this.inv.clear(); for (const [id, q] of STARTING_KIT) this.inv.add(id, q, id === 'pistola' ? { a: { n: 15 } } : undefined); /* armas-v2: a pistola começa carregada */ this.world.load([]); this.tableLoot.load(null); this._spawnTestItems();
       this.atalhos = this.inv.slots.filter(Boolean).slice(0, 6).map(e => this._ref(e)); while (this.atalhos.length < 6) this.atalhos.push(null); this.gridReport = null; }
     this.loading = false; this.save(); this.render(); this._ensureWeapon(); this.g.hudWeapon();
     return !!s;
@@ -89,7 +94,7 @@ export class InventoryUI {
   _dropOverflow() {
     const P = this.g.player, rep = { mochila: 0, baus: 0, unidades: 0 }; const [sx, sz] = this.g.world.map.spawn;
     const px = P && P.pos ? P.pos.x : sx, pz = P && P.pos ? P.pos.z : sz;
-    const drop = (list, x, z, y) => { list.forEach((it, k) => { const a = k * 2.399, r = 0.7 + 0.18 * k; this.world.spawn(it.id, it.qty, x + Math.cos(a) * r, y || 0, z + Math.sin(a) * r, it.uid); rep.unidades += it.qty; }); };
+    const drop = (list, x, z, y) => { list.forEach((it, k) => { const a = k * 2.399, r = 0.7 + 0.18 * k; this.world.spawn(it.id, it.qty, x + Math.cos(a) * r, y || 0, z + Math.sin(a) * r, it.uid, it.a); rep.unidades += it.qty; }); };
     if (this.inv.overflow.length) { rep.mochila = this.inv.overflow.length; drop(this.inv.overflow, px, pz, 0); this.inv.overflow = []; }
     for (const c of this.chests.list) { const o = c.container.overflow; if (o && o.length) { rep.baus += o.length; drop(o, c.x, c.z, c.y); c.container.overflow = []; } }
     this.gridReport = rep.mochila || rep.baus ? rep : null;
@@ -150,7 +155,15 @@ export class InventoryUI {
   // ------------------------------------------------ armas
   hasWeapon(i) { return this.inv.slots.some(s => s && ITEMS[s.id].weapon === i); }
   firstWeapon() { for (const s of this.inv.slots) if (s && ITEMS[s.id].weapon !== undefined) return ITEMS[s.id].weapon; return -1; }
-  _ensureWeapon() { const P = this.g.player; if (this.loading || !P) return; if (!this.hasWeapon(P.w)) { const w = this.firstWeapon(); if (w >= 0) P.setWeapon(w); } }
+  _ensureWeapon() { const P = this.g.player; if (this.loading || !P) return;
+    if (!this.hasWeapon(P.w)) { const w = this.firstWeapon(); if (w >= 0) P.setWeapon(w); return; }
+    if (P.w === 2 && P.fogo && !P.fogo.entrada()) { const u = this.primeiraArmaFogo(); if (u) P.equiparArma(u); } } // a arma de fogo equipada saiu da mochila: a próxima
+  // armas-v2: armas de fogo da mochila (uid), na ordem da grade
+  armasFogo() { return this.inv.slots.filter(s => s && ITEMS[s.id].weapon === 2).map(s => s.uid); }
+  primeiraArmaFogo() { return this.armasFogo()[0] || null; }
+  _equipado(e) { const P = this.g.player, d = ITEMS[e.id]; return !!(P && d.weapon !== undefined && P.w === d.weapon && (d.weapon !== 2 || !P.fogo || P.fogo.uid === e.uid)); }
+  _equipar(e) { const P = this.g.player, d = ITEMS[e.id]; if (d.weapon === 2 && P.fogo) P.equiparArma(e.uid); else if (P.w !== d.weapon) P.setWeapon(d.weapon); }
+  salvarDepois() { clearTimeout(this._sd); this._sd = setTimeout(() => this.save(), 400); } // tiro: balas carregadas mudam muito (salva junto)
 
   // ------------------------------------------------ coleta (botão USAR)
   // o que o USAR alcança: o mais centralizado na mira (item ou baú); item só aos pés perde para baú mirado
@@ -164,7 +177,7 @@ export class InventoryUI {
     if (!it || it.gone) return false;
     const d = ITEMS[it.id];
     const added = this._tx(() => {
-      const n = this.inv.add(it.id, it.qty, { uid: it.uid });
+      const n = this.inv.add(it.id, it.qty, { uid: it.uid, a: it.a });
       // loot de mesa: a vaga fica marcada como coletada; se sobrou (inventário cheio), o resto vira item comum e é salvo
       if (n > 0 && it.src) { this.tableLoot.take(it.src); if (n < it.qty) delete it.src; }
       if (n >= it.qty) this.world.remove(it); else if (n > 0) { it.qty -= n; this.world._changed(); }
@@ -195,7 +208,8 @@ export class InventoryUI {
     const k = this.hotIdx(i); if (k < 0) return; i = k;
     const s = this.inv.slots[i]; if (!s) return;
     const d = ITEMS[s.id], P = this.g.player;
-    if (d.weapon !== undefined) { if (P.w !== d.weapon) P.setWeapon(d.weapon); return; }
+    if (d.celular) { this.g.celular?.alternar(); return; } // mapa-v1: abre/fecha o celular
+    if (d.weapon !== undefined) { this._equipar(s); return; }
     if (d.use) {
       if (d.use.food && P.food >= 100) { this.g.toast('Você está sem fome.', 1.4); return; }
       if (d.use.hp && P.hp >= 100) { this.g.toast('Sua vida já está cheia.', 1.4); return; }
@@ -227,7 +241,7 @@ export class InventoryUI {
   // saque das caixas: vai para o inventário; o que não couber cai no chão
   loot(p, id, qty) {
     const d = ITEMS[id];
-    this._tx(() => { const n = this.inv.add(id, qty); if (n < qty) this.world.spawn(id, qty - n, p.x, 0, p.z); this.g.hud.feed(`+ ${d.name}${qty > 1 ? ' ×' + qty : ''}${n < qty ? ' (no chão: sem espaço na mochila)' : ''}`); });
+    this._tx(() => { const n = this.inv.add(id, qty); if (n < qty) this.world.spawn(id, qty - n, p.x, this.g.piso ? this.g.piso.y(p.x, p.z) : 0, p.z); this.g.hud.feed(`+ ${d.name}${qty > 1 ? ' ×' + qty : ''}${n < qty ? ' (no chão: sem espaço na mochila)' : ''}`); });
   }
   // descartar no chão, à frente do jogador
   drop(slot, all) {
@@ -236,14 +250,16 @@ export class InventoryUI {
     if (d.weapon !== undefined) { let w = 0; for (const o of this.inv.slots) if (o && ITEMS[o.id].weapon !== undefined) w++; if (w <= 1) { this._msg('Você precisa ficar com pelo menos uma arma.'); return false; } }
     const P = this.g.player, yaw = P.yaw, r = 0.9 + Math.random() * 0.4, a = (Math.random() - 0.5) * 0.8;
     const x = P.pos.x - Math.sin(yaw + a) * r, z = P.pos.z - Math.cos(yaw + a) * r;
-    this._tx(() => { const got = this.inv.removeAt(slot, all ? s.qty : 1); if (got) this.world.spawn(got.id, got.qty, x, 0, z, got.uid); });
+    this._tx(() => { const got = this.inv.removeAt(slot, all ? s.qty : 1); if (got) this.world.spawn(got.id, got.qty, x, this.g.piso ? this.g.piso.y(x, z) : 0, z, got.uid, got.a); });
     this.g.audio.pickup?.();
     return true;
   }
   useSel() {
     const s = this.inv.slots[this.sel]; if (!s) return;
     const d = ITEMS[s.id], P = this.g.player;
-    if (d.weapon !== undefined) { P.setWeapon(d.weapon); this._msg(`${d.name} equipado.`); this.render(); return; }
+    if (d.celular) { this.toggle(false); this.g.celular?.abrir(); return; } // mapa-v1: fecha o inventário e abre o celular
+    if (d.weapon !== undefined) { this._equipar(s); this._msg(`${d.name}: equipada.`); this.render(); return; }
+    if (d.cat === 'acessorio') { this.encaixarSel(); return; }
     if (!d.use) { this._msg('Este item ainda não tem uso.'); return; }
     if (d.use.food && P.food >= 100) { this._msg('Você está sem fome.'); return; }
     if (d.use.hp && P.hp >= 100) { this._msg('Sua vida já está cheia.'); return; }
@@ -252,6 +268,45 @@ export class InventoryUI {
     if (d.use.hp) P.hp = Math.min(100, P.hp + d.use.hp);
     P.maos?.usarItem(d.id || s.id);
     this._msg(`Usou ${d.name}.`);
+  }
+
+  // ------------------------------------------------ armas-v2: encaixar / tirar acessório, tipo de munição (na ficha)
+  // arma alvo para o acessório selecionado: a arma de fogo equipada (se servir), senão a primeira da mochila que aceite
+  _alvoEncaixe(s) {
+    if (!s || !ACESSORIOS[s.id] || this.selC !== 'inv') return -1; const A = ACESSORIOS[s.id], P = this.g.player, sl = this.inv.slots;
+    const ok = (k) => sl[k] && armaDoItem(sl[k].id) && A.compat.includes(armaDoItem(sl[k].id));
+    if (P.fogo && P.fogo.uid) { const k = sl.findIndex(e => e && e.uid === P.fogo.uid); if (k >= 0 && ok(k)) return k; }
+    return sl.findIndex((e, k) => ok(k)); }
+  encaixarSel() {
+    const s = this.inv.slots[this.sel]; const k = this._alvoEncaixe(s);
+    if (k < 0) { this._msg(s && ACESSORIOS[s.id] ? `Nenhuma arma da mochila aceita ${ACESSORIOS[s.id].nome}. Serve em: ${armasCompativeis(s.id).map(a => ARMAS[a].nome).join(', ')}.` : 'Escolha um acessório.', true); return false; }
+    const r = this._tx(() => encaixar(this.inv, k, this.sel));
+    if (!r.ok) { this._msg(r.motivo, true); return false; }
+    this._msgEnc(r, this.inv.slots[r.iw]); this.sel = r.iw; this.selC = 'inv'; this.hold = false; this.render(); return true;
+  }
+  _msgEnc(r, w) { this._msg(`${ACESSORIOS[w.a.cfg[r.slot]].nome} → ${ITEMS[w.id].name} (${NOMES_SLOT[r.slot]})${r.devolvido ? `; ${ACESSORIOS[r.devolvido].nome} voltou para a mochila` : ''}.`); this.g.audio.pickup?.(); this.g.hudWeapon(); }
+  tirarSel(slot) {
+    const C = this._cont(this.selC), r = this._tx(() => tirar(C, this.sel, slot));
+    if (!r.ok) { this._msg(r.motivo, true); return false; }
+    this._msg(`${ACESSORIOS[r.ac].nome} voltou para a ${C === this.inv ? 'mochila' : 'baú'}.`); this.g.hudWeapon(); this.render(); return true;
+  }
+  tipoSel() {
+    const C = this._cont(this.selC), e = C.slots[this.sel]; if (!e || !e.a) return;
+    const P = this.g.player; if (P.fogo && P.fogo.uid === e.uid) { P.fogo.trocarTipo(); this.render(); return; }
+    e.a.m = proximoTipo(e.id, e.a.m); this._msg(`Munição: ${nomeTipo(e.id, e.a.m)} — vale na próxima recarga.`); this.save(); this.render();
+  }
+  // bloco da ficha com os encaixes da arma (acessório + TIRAR) e o tipo de munição escolhido
+  _renderArma(s, d, C) {
+    const el = $('invArma'); const id = s && armaDoItem(s.id);
+    if (!id) { if (el.innerHTML) { el.innerHTML = ''; el.dataset.k = ''; } el.hidden = true; return; }
+    const a = s.a, st = statusDoItem(s), tipos = TIPOS_DO_CALIBRE(id), A = ARMAS[id], res = this.inv.count(itemMunicao(s.id, a.m));
+    const key = s.uid + JSON.stringify(a) + this.selC + res;
+    if (el.dataset.k === key && !el.hidden) return; el.dataset.k = key; el.hidden = false;
+    const linhas = A.slots.map(sl => { const ac = a.cfg[sl]; return `<div class="slt"><span>${NOMES_SLOT[sl]}</span>${ac ? `<b>${ACESSORIOS[ac].nome}</b><button type="button" data-tirar="${sl}">Tirar</button>` : '<em>vazio</em>'}</div>`; }).join('');
+    el.innerHTML = `<div class="ast">Carregada <b>${a.n}/${st.capacidade}</b> · ${nomeTipo(s.id, a.t)} · reserva ${res}</div>`
+      + `<div class="ast">Dano ${Math.round(st.dano)}${st.projeteis > 1 ? '×' + st.projeteis : ''} · alcance ${Math.round(st.alcance)} m · barulho ${Math.round(st.barulho)} m${st.zoom > 1.3 ? ' · zoom ' + st.zoom + 'x' : ''}</div>`
+      + (tipos.length > 1 ? `<button type="button" class="tipo" data-tipo="1">Próx. recarga: ${nomeTipo(s.id, a.m)}</button>` : '')
+      + (linhas ? `<div class="slts">${linhas}</div>` : '<div class="ast">Sem encaixes de acessório.</div>');
   }
 
   // ------------------------------------------------ abrir / fechar e bloqueio dos controles
@@ -266,7 +321,7 @@ export class InventoryUI {
   }
   _block() {
     const i = this.g.input;
-    i.enabled = false; i.attack = false; i.jump = false; i.bomb = false; i.use = false; i.next = false; i.light = false; i.pick = -1; i.hot = -1;
+    i.enabled = false; i.attack = false; i.reload = false; i.tipoMun = false; i.jump = false; i.bomb = false; i.use = false; i.next = false; i.light = false; i.pick = -1; i.hot = -1;
     i.move.x = 0; i.move.y = 0; i.lookDX = 0; i.lookDY = 0;
     const st = $('stick'); if (st) st.style.display = 'none';
   }
@@ -301,6 +356,10 @@ export class InventoryUI {
     $('aRot').addEventListener('click', () => this.rotateHold());
     $('aHot').addEventListener('click', () => { if (this.selC !== 'inv' || this.sel < 0) return; this.pickHot = !this.pickHot; this._msg(this.pickHot ? 'Toque num espaço 1–6 dos atalhos.' : ''); this.render(); });
     $('aCancel').addEventListener('click', () => this.cancelHold());
+    $('aEnc').addEventListener('click', () => this.encaixarSel());
+    // ficha da arma: tirar acessório de um encaixe, trocar o tipo de munição
+    $('invArma').addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (!b) return;
+      if (b.dataset.tirar) this.tirarSel(b.dataset.tirar); else if (b.dataset.tipo) this.tipoSel(); });
     $('invDrop1').addEventListener('click', () => { if (this.sel >= 0 && this.drop(this.sel, false)) { if (!this.inv.slots[this.sel]) this.sel = -1; this.hold = false; this._ghostAt = null; this.render(); } }); // toda ação solta a seleção (o próximo toque não tenta colocar o item)
     $('invDropAll').addEventListener('click', () => { if (this.sel >= 0 && this.drop(this.sel, true)) { this.sel = -1; this.hold = false; this.render(); } });
     const tb = $('bInv');
@@ -353,13 +412,19 @@ export class InventoryUI {
     if (!this.hold || this.sel < 0) return null; const src = this._cont(this.selC), e = src.slots[this.sel]; if (!e) return null;
     const dst = this._cont(c), d = ITEMS[e.id], tgt = dst.at(i);
     if (tgt >= 0 && !(c === this.selC && tgt === this.sel)) { const b = dst.slots[tgt]; if (b.id === e.id && d.stack > 1 && b.qty < d.stack) return { c, i: tgt, r: b.r ? 1 : 0, id: e.id, ok: true, junta: true }; }
-    const ok = dst.fits(e.id, i, this.holdR, c === this.selC ? this.sel : -1);
+    if (c === this.selC && d.cat === 'acessorio' && tgt >= 0 && tgt !== this.sel && armaDoItem(dst.slots[tgt].id)) { const w = dst.slots[tgt]; // prévia: verde se encaixa nessa arma
+      return { c, i: tgt, r: w.r ? 1 : 0, id: e.id, ok: ACESSORIOS[e.id].compat.includes(armaDoItem(w.id)), encaixe: true }; }
+    const ok = dst.fits(e.id, i, this.holdR, c === this.selC ? this.sel : -1, e.a);
     return { c, i, r: this.holdR, id: e.id, ok };
   }
   // tenta colocar o item selecionado na célula (c, i); devolve true se colocou
   placeAt(c, i) {
     const pv = this._preview(c, i); if (!pv) return false;
     const src = this._cont(this.selC), e = src.slots[this.sel], d = ITEMS[e.id];
+    // armas-v2: acessório solto em cima de uma arma (mesmo contêiner) = encaixar
+    if (c === this.selC && d.cat === 'acessorio') { const tw = src.at(i); if (tw >= 0 && tw !== this.sel && armaDoItem(src.slots[tw].id)) {
+      const r = this._tx(() => encaixar(src, tw, this.sel)); if (!r.ok) { this._msg(r.motivo, true); this._nao(); return false; }
+      this._msgEnc(r, src.slots[r.iw]); this.selC = c; this.sel = r.iw; this.hold = false; this._ghostAt = null; this.render(); return true; } }
     if (c === this.selC && src.at(i) === this.sel) { // tocou no próprio item: com giro novo, gira no lugar; sem giro, nada muda
       if ((e.r ? 1 : 0) === this.holdR) return false; i = this.sel; const pv2 = this._preview(c, i); if (!pv2 || !pv2.ok) { this._nao(); return false; } }
     else if (!pv.ok) { this._nao(); return false; }
@@ -422,10 +487,10 @@ export class InventoryUI {
       const el = document.createElement('div'); el.className = `it cat-${d.cat}${e.r ? ' r1' : ''}${this.selC === cont && this.sel === i ? (this.hold ? ' hold' : ' sel') : ''}`; el.dataset.a = i; el.dataset.id = e.id;
       el.style.cssText = `--x:${i % C.cols + 1};--y:${((i / C.cols) | 0) + 1};--w:${w};--h:${h};${box(w, h)}`;
       const hk = cont === 'inv' ? this.atalhos.findIndex(a => a && (a.u ? a.u === e.uid : a.id === e.id && this.hotIdx(this.atalhos.indexOf(a)) === i)) : -1;
-      el.innerHTML = `<div class="art">${itemSvg(e.id)}</div>${e.qty > 1 ? `<span class="q">${e.qty}</span>` : ''}${hk >= 0 ? `<span class="hk">${hk + 1}</span>` : ''}${cont === 'inv' && d.weapon !== undefined && P && P.w === d.weapon ? '<span class="eq">EQ</span>' : ''}${d.weapon !== undefined || d.tool ? '<span class="du" title="Durabilidade: não se desgasta"><i style="width:100%"></i></span>' : ''}`;
+      el.innerHTML = `<div class="art">${itemSvg(e.id)}</div>${e.qty > 1 ? `<span class="q">${e.qty}</span>` : ''}${hk >= 0 ? `<span class="hk">${hk + 1}</span>` : ''}${cont === 'inv' && this._equipado(e) ? '<span class="eq">EQ</span>' : ''}${e.a ? `<span class="mn">${e.a.n}</span>` : ''}${d.weapon !== undefined || d.tool ? '<span class="du" title="Durabilidade: não se desgasta"><i style="width:100%"></i></span>' : ''}`;
       frag.appendChild(el); }
     const g = this._ghostAt; if (this.hold && g && g.c === cont) { const pv = this._preview(g.c, g.i);
-      if (pv) { const [w, h] = dimsOf(pv.id, pv.r), C2 = this._cont(g.c), x = pv.i % C2.cols, y = (pv.i / C2.cols) | 0;
+      if (pv) { const ge = this._cont(this.selC).slots[this.sel], [w, h] = pv.encaixe ? this._cont(g.c).dims(this._cont(g.c).slots[pv.i]) : dimsOf(pv.id, pv.r, ge && ge.a), C2 = this._cont(g.c), x = pv.i % C2.cols, y = (pv.i / C2.cols) | 0;
         const el = document.createElement('div'); el.className = `ghost ${pv.ok ? 'ok' : 'bad'}${pv.r ? ' r1' : ''}`; el.dataset.ok = pv.ok ? '1' : '0';
         el.style.cssText = `--x:${x + 1};--y:${y + 1};--w:${Math.min(w, C2.cols - x)};--h:${Math.min(h, C2.rows - y)};${box(w, h)}`; el.innerHTML = `<div class="art">${itemSvg(pv.id)}</div>`; frag.appendChild(el); } }
     gridEl.appendChild(frag);
@@ -444,23 +509,25 @@ export class InventoryUI {
     // atalhos 1–6
     [...$('hotGrid').children].forEach((b, i) => { const e = this.hotEntry(i), a = this.atalhos[i], d = e ? ITEMS[e.id] : a && a.id ? ITEMS[a.id] : null;
       const q = e ? (d.stack > 1 ? this.inv.count(e.id) : 1) : 0;
-      b.classList.toggle('eq', !!(e && d.weapon !== undefined && P && P.w === d.weapon)); b.classList.toggle('gone', !!(a && !e));
+      b.classList.toggle('eq', !!(e && this._equipado(e))); b.classList.toggle('gone', !!(a && !e));
       const hid = e ? e.id : a && a.id;
       b.innerHTML = `<span class="n">${i + 1}</span>${hid ? itemIcon(hid) : ''}${q > 1 ? `<span class="q">${q}</span>` : ''}`;
       b.setAttribute('aria-label', `Atalho ${i + 1}: ${e ? d.name : 'vazio'}`); });
     // ficha do item
     const s = this.sel >= 0 && curC ? curC.slots[this.sel] : null, d = s && ITEMS[s.id];
     if (d) { const [aw, ah] = itemArt(s.id); $('invPic').className = 'fpic' + (Math.max(aw, ah) >= 3 ? ' long' : ''); $('invPic').innerHTML = itemSvg(s.id);
-      $('invCat').innerHTML = `<i style="background:${CATS[d.cat].color}"></i>${CATS[d.cat].name} · ${dimsOf(s.id)[0]}×${dimsOf(s.id)[1]} células`; }
+      $('invCat').innerHTML = `<i style="background:${CATS[d.cat].color}"></i>${CATS[d.cat].name} · ${dimsOf(s.id, 0, s.a)[0]}×${dimsOf(s.id, 0, s.a)[1]} células`; }
     else { $('invPic').className = 'fpic'; $('invPic').innerHTML = ''; $('invCat').textContent = ''; }
     $('invName').textContent = d ? d.name + (s.qty > 1 ? ` ×${s.qty}` : '') : 'Toque num item';
-    $('invDesc').textContent = d ? (DESC[s.id] || '') : 'Toque: ver o item. Segure: mover, girar, usar ou descartar.';
+    $('invDesc').textContent = d ? (DESC[s.id] || descArma(s.id) || '') : 'Toque: ver o item. Segure: mover, girar, usar ou descartar.';
+    this._renderArma(s, d, curC);
     $('invMeta').textContent = d ? `${s.qty}${d.stack > 1 ? ' / ' + d.stack + ' por pilha' : ' (individual)'}${d.use ? ' · ' + (d.use.food ? `fome +${d.use.food}` : `vida +${d.use.hp}`) : ''}` : '';
     const dur = $('invDur'); dur.hidden = !(d && (d.weapon !== undefined || d.tool)); if (!dur.hidden) dur.innerHTML = 'Durabilidade<b><i style="width:100%"></i></b>';
     // ações (só com item SEGURADO); no baú aberto também 1 / Metade / Tudo para o item da ficha
-    const inChest = this.selC === 'chest', h = this.hold && !!d, canUse = d && !inChest && (d.weapon !== undefined || !!d.use);
+    const inChest = this.selC === 'chest', h = this.hold && !!d, canUse = d && !inChest && (d.weapon !== undefined || !!d.use || !!d.celular);
     $('actTip').hidden = h; $('aRot').hidden = !h; $('aCancel').hidden = !h; $('aHot').hidden = !h || inChest;
     $('invUse').hidden = !h || !canUse; $('invUse').textContent = d && d.weapon !== undefined ? 'Equipar' : 'Usar';
+    $('aEnc').hidden = !(h && !inChest && d.cat === 'acessorio'); $('aEnc').disabled = this._alvoEncaixe(s) < 0;
     $('invDrop1').hidden = !h || inChest || !(d && d.stack > 1 && s.qty > 1); $('invDropAll').hidden = !h || inChest;
     $('invDropAll').classList.toggle('half', !$('invDrop1').hidden); $('invDropAll').textContent = $('invDrop1').hidden ? 'Descartar' : 'Desc. tudo';
     for (const id of ['invUse', 'invDrop1', 'invDropAll', 'aRot', 'aHot']) $(id).disabled = !d;
@@ -471,12 +538,25 @@ export class InventoryUI {
   }
 }
 
+// armas-v2: texto das armas, acessórios e munições da fase 1 (gerado dos dados)
+function descArma(id) {
+  const a = ARMAS[armaDoItem(id)]; if (a) return a.desc + (a.modo === 'auto' ? ' Automática.' : '') + ' O tiro faz barulho e atrai zumbis.';
+  const ac = ACESSORIOS[id]; if (ac) { const ef = [], m = ac.mult || {};
+    if (m.barulho) ef.push('tiro bem mais baixo'); if (m.recuo && m.recuo < 1) ef.push('menos recuo'); if (m.dispersao && m.dispersao < 1) ef.push('mais precisão');
+    if (m.dispersaoMira && m.dispersaoMira < 1) ef.push('mais precisão mirando'); if (m.clarao !== undefined && m.clarao < 1) ef.push('menos clarão'); if (ac.define.zoom) ef.push('zoom ' + ac.define.zoom + 'x');
+    if (ac.capacidade) ef.push('mais balas no pente'); if (ac.porArma && Object.values(ac.porArma).some(o => o.recargaPorCartucho === 0)) ef.push('recarga de uma vez'); if (ac.luz) ef.push('ilumina'); if (ac.laser) ef.push('laser');
+    if (m.alcance && m.alcance > 1) ef.push('mais alcance'); if (ac.aumentaGrade[0]) ef.push('a arma ocupa 1 célula a mais');
+    return `${ef.length ? ef.join(', ').replace(/^./, c => c.toUpperCase()) + '. ' : ''}Serve em: ${armasCompativeis(id).map(x => ARMAS[x].nome).join(', ')}. Segure e solte em cima da arma (ou ENCAIXAR).`; }
+  const it = ITEMS[id]; if (it && it.cat === 'municao' && it.tipo) { const usa = Object.keys(ARMAS).filter(k => itemMunicao(k === 'pistola_9' ? 'pistola' : k, it.tipo) === id).map(k => ARMAS[k].nome);
+    return `${it.tipo === 'perfurante' ? 'Atravessa portas, madeira e zumbis enfileirados.' : it.tipo === 'expansiva' ? 'Mais dano no zumbi, mas quase não atravessa nada.' : 'Munição comum.'} Usada por: ${usa.join(', ')}.`; }
+  return '';
+}
 // textos da ficha (próprios do Palhoça Z)
 const DESC = {
   taco: 'Taco de madeira maciça. Silencioso e não precisa de munição.',
   marreta: 'Pesada e lenta, mas derruba paredes inteiras.',
-  pistola: 'Pistola 9 mm. O tiro faz barulho e atrai zumbis.',
-  municao_9mm: 'Cartuchos 9 mm para a pistola.',
+  pistola: 'Pistola de serviço, a mais comum. Equilibrada. O tiro faz barulho e atrai zumbis.',
+  municao_9mm: 'Munição 9 mm comum. Usada por: Pistola 9 mm, Pistola compacta, Submetralhadora 9 mm.',
   lata_feijao: 'Feijão em lata. Mata bem a fome.',
   agua: 'Garrafa de água. Mata um pouco a fome.',
   maca: 'Maçã fresca. Mata um pouco a fome.',
@@ -486,4 +566,5 @@ const DESC = {
   tabua: 'Tábua de pinus. 8 tábuas + martelo = 1 baú.',
   pregos: 'Pregos de construção.',
   martelo: 'Ferramenta para fabricar baús. Não se gasta.',
+  celular: 'Celular com o mapa do centro: mostra onde você está e para onde olha. Segure no mapa para marcar um lugar. Tecla M no PC.',
 };

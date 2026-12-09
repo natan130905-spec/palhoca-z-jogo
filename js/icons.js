@@ -1,4 +1,6 @@
 // Ícones próprios do Palhoça Z (SVG de traço simples, sem imagens externas).
+import { ARMAS, CALIBRES } from './armas_dados.js';
+import { ACESSORIOS } from './acessorios.js';
 const P = {
   heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
   food: '<path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M16 3c-2 1-3 4-3 7h3v11"/>',
@@ -34,6 +36,8 @@ const P = {
   hammer: '<path d="M14 4l4 4-2 2-4-4z"/><path d="M12 6c-2-2-5-2-7 0l3 1"/><path d="M14 8L5 20"/>',
   rotate: '<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/>',
   check: '<path d="M5 12l5 5 9-10"/>',
+  mira: '<circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/><circle cx="12" cy="12" r="1"/>',
+  rec: '<path d="M9 4h6v16H9z"/><path d="M9 8h6M9 12h6"/><path d="M19 9a6 6 0 0 1 0 6M5 9a6 6 0 0 0 0 6"/>',
   build: '<rect x="4" y="11" width="16" height="9" rx="1"/><path d="M4 11c0-3 2-5 5-5h6c3 0 5 2 5 5M10 14h4"/><path d="M12 2v3M9 3l1 2M15 3l-1 2"/>',
 };
 // ícone de cada item do catálogo (items.js)
@@ -46,6 +50,10 @@ export function itemIconLinha(id) { return icon(ITEM_ICON[id] || 'box'); } // í
 // girado gira o desenho junto (CSS). Contorno escuro comum + 2–3 tons por material (madeira, aço, latão, comida).
 const O = 'stroke="#14120e" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"';
 const ART = {
+  // mapa-v1: celular genérico (sem marca): corpo de bordas retas, ilha no alto, tela com um mapa simples
+  celular: [1, 2, `<rect x="4.5" y="3" width="15" height="42" rx="3.2" fill="#2a2e34" ${O}/><rect x="6" y="5.5" width="12" height="37" rx="1.6" fill="#dfe6d8"/>
+    <path d="M6 18l12-4M6 30l12 5M11 5.5v37" stroke="#f4f1e8" stroke-width="1.6"/><path d="M8 9h3v4H8zM13 21h4v5h-4zM7 34h3v4H7z" fill="#c2b49c"/>
+    <path d="M12.6 25.6l2.4-6 2.4 6-2.4-1.4z" fill="#e8b923" stroke="#14120e" stroke-width=".7"/><rect x="10" y="6.4" width="4" height="1.5" rx=".75" fill="#14120e"/>`],
   taco: [4, 1, `<path d="M6 9.5h3.5l27-1.6C52 7 70 5.2 84 5.2c5 0 8 3 8 6.8s-3 6.8-8 6.8c-14 0-32-1.8-47.5-2.7L9.5 14.5H6z" fill="#b98352" ${O}/>
     <path d="M40 8.4C56 7.4 72 6 84 6c3 0 5 1.2 6 3-9-.6-28 0-50 1.4z" fill="#dcae78"/>
     <path d="M9.5 9.4l20-1.2v7.6l-20-1.2z" fill="#3a3f47" ${O}/><path d="M13 9.2l2.6 5.6M18 8.9l2.6 6.2M23 8.6l2.6 6.8" stroke="#565d68" stroke-width="1"/>
@@ -86,6 +94,19 @@ const ART = {
     <path d="M50 4h9v17h-9z" fill="#6c757e" ${O}/><path d="M59 6.5h6a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-6z" fill="#8a939c" ${O}/>
     <path d="M50 4c-4 0-7 1.6-8.5 3.5L50 9z" fill="#4a5158" ${O}/><path d="M51.5 5.5h6v3h-6z" fill="#aeb8c0"/>`],
 };
+// armas-v2: armas e acessórios da fase 1 = imagem do render (tools/armas2/icones.py, fundo transparente, 48 px por célula);
+// munição = cápsulas desenhadas com a cor do calibre/tipo (cartucho 12 = cápsulas de plástico com base de latão)
+for (const [id, a] of Object.entries(ARMAS)) ART[id === 'pistola_9' ? 'pistola' : id] = [a.grade[0], a.grade[1], `<image href="tex/armas/ic_${id}.webp" width="${a.grade[0] * 24}" height="${a.grade[1] * 24}"/>`];
+for (const [id, a] of Object.entries(ACESSORIOS)) ART[id] = [a.grade[0], a.grade[1], `<image href="tex/armas/ic_${id}.webp" width="${a.grade[0] * 24}" height="${a.grade[1] * 24}"/>`];
+const hex = (n) => '#' + n.toString(16).padStart(6, '0');
+for (const [cal, c] of Object.entries(CALIBRES)) for (const [tipo, id] of Object.entries(c.municao)) {
+  if (id === 'municao_9mm') continue;
+  const ponta = tipo === 'perfurante' ? '#5c6670' : tipo === 'expansiva' ? '#c0603a' : '#b8682e', corpo = cal === '12' ? (tipo === 'perfurante' ? '#2f5f9a' : '#b0302a') : hex(c.cor);
+  const cap = (x) => cal === '12'
+    ? `<path d="M${x} 22V9h5.6v13z" fill="${corpo}"/><path d="M${x} 22v-4h5.6v4z" fill="#d9a63a"/>`
+    : `<path d="M${x} 22V11c0-3 1.4-5.5 2.8-6.5 1.4 1 2.8 3.5 2.8 6.5v11z" fill="${corpo}"/><path d="M${x + 0.7} 10.4c.2-2.6 1.1-4.6 2.1-5.4 1 .8 1.9 2.8 2.1 5.4z" fill="${ponta}"/>`;
+  ART[id] = [1, 1, `<g ${O}>${cap(3.5)}${cap(9.7)}${cap(15.9)}</g>${tipo !== 'comum' ? `<path d="M3 21.5h18" stroke="${ponta}" stroke-width="2"/>` : ''}`];
+}
 const ART_BOX = [1, 1, `<rect x="4" y="6" width="16" height="14" rx="1.5" fill="#8a7a5a" ${O}/><path d="M4 10h16" ${O}/>`];
 export function itemArt(id) { return ART[id] || ART_BOX; }
 // desenho colorido do item na proporção da grade (w×h células); cls extra opcional

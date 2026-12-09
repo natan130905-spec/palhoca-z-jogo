@@ -16,6 +16,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { ITEMS } from './items.js';
 import { PELE_PADRAO } from './corpo.js';
+import { PEGADA } from './armas_pegada.js'; // armas-v2.1: poses dos dedos de cada arma de fogo (Blender, tools/armas2/pegadas.py)
 
 const V3 = THREE.Vector3, Q4 = THREE.Quaternion, M4 = THREE.Matrix4;
 const ss = (t) => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
@@ -147,7 +148,10 @@ const POSES3 = {
 // V3.1: poses feitas no Blender (extras do .glb, passo F de tools/maos3): por pose, a rotação local de cada osso dos dedos
 // (15 quaternions [x, y, z, w] na ordem d0a..d3c, pa, pb, pc → 60 números), H = objeto na mão (cabo/item) e K = mão de apoio.
 // Nomes que uma tabela não tem caem no mais parecido (ex.: a V2.1 não tem 'marreta').
-const ALIAS_POSE = { marreta: 'punho', dinamite: 'segura', curativo: 'segura', carregador: 'segura', faca: 'punho', vazia: 'relaxada' };
+// armas-v2.2: puxa o cotovelo para o pulso não dobrar de lado (ver _braco3). Teste: window.PZ_POLO = { D, E } antes de carregar
+const POLO_PULSO = Object.assign({ D: 0.8, E: 0.8 }, (typeof window !== 'undefined' && window.PZ_POLO) || {});
+const ALIAS_POSE = { marreta: 'punho', dinamite: 'segura', curativo: 'segura', carregador: 'segura', faca: 'punho', vazia: 'relaxada',
+  taco_D: 'punho', taco_E: 'punho', marreta_D: 'marreta', marreta_E: 'marreta', garrafa: 'segura' }; // armas-v2.2: poses novas (malha de verdade) caem nas antigas se faltar
 let POSES_ATIVAS = POSES; const _poseCache = new Map();
 // testes/ajuste: troca uma pose dos dedos (usado pelo visualizador test/maos/ver.mjs) — vale para a tabela em uso (V2.1 ou V3)
 export function definirPose(nome, v) { POSES_ATIVAS[nome] = v; _poseCache.delete(POSES_ATIVAS); }
@@ -156,10 +160,11 @@ const POSE_ARR = (nome) => { let c = _poseCache.get(POSES_ATIVAS); if (!c) _pose
 
 // pegadas: em coordenadas do modelo da arma. eixo = cabo (unidade), ponto no cabo, costas da mão, raio do cabo
 const PEGADAS = [
-  // 0 Taco: só a mão direita; a esquerda fica pronta embaixo à esquerda (mostra o relógio)
-  { D: { p: [0, -0.015, 0], eixo: [0, 1, 0], costas: [0.6, 0, 0.8], r: 0.019, pose: 'punho' }, E: null }, // V3.1: cabo mais fino (player.js)
-  // 1 Marreta: duas mãos no cabo
-  { D: { p: [0, 0.3, 0], eixo: [0, 1, 0], costas: [0.2, 0, 1], r: 0.017, pose: 'marreta' }, E: { p: [0, 0.02, 0], eixo: [0, 1, 0], costas: [-0.3, 0, 1], r: 0.017, pose: 'marreta' } },
+  // 0 Taco (armas-v2.1): duas mãos no cabo, esquerda embaixo (junto da ponta), direita logo acima; polegares para a cabeça do taco
+  // armas-v2.2: poses taco_D/taco_E (tools/armas2/pegadas.py, dedos fechados na malha de verdade do taco, polegar em volta do cabo)
+  { D: { p: [0, 0.062, 0], eixo: [0, 1, 0], costas: [0.6, 0, 0.8], r: 0.02, pose: 'taco_D' }, E: { p: [0, -0.03, 0], eixo: [0, 1, 0], costas: [-0.2, 0, 1], r: 0.018, pose: 'taco_E' } },
+  // 1 Marreta: duas mãos no cabo (esquerda na ponta, direita mais perto da cabeça)
+  { D: { p: [0, 0.28, 0], eixo: [0, 1, 0], costas: [0.2, 0, 1], r: 0.017, pose: 'marreta_D' }, E: { p: [0, 0.0, 0], eixo: [0, 1, 0], costas: [-0.3, 0, 1], r: 0.017, pose: 'marreta_E' } },
   // 2 Pistola: direita no cabo com o indicador no gatilho, esquerda por baixo/em volta
   { D: { p: [0, -0.005, 0.004], p3: [0, 0, 0], eixo: [0, Math.cos(0.25), Math.sin(0.25)], costas: [1, 0, 0], r: 0.018, pose: 'gatilho' },
     E: { p: [-0.012, -0.03, 0.012], eixo: [0, Math.cos(0.25), Math.sin(0.25)], costas: [-0.85, -0.2, 0.5], r: 0.034, pose: 'apoio', apoio: true } }, // V3.1: E = mão direita · K
@@ -169,7 +174,7 @@ const PEGADAS = [
 const MODELO_ITEM = { maca: 'maca', banana: 'banana', lata_feijao: 'lata', agua: 'agua', bandagem: 'bandagem', municao_9mm: 'carregador', dinamite: 'dinamite' };
 const ITENS = ['maca', 'banana', 'lata', 'agua', 'bandagem', 'carregador', 'dinamite', 'caixa'];
 // V3.1: pose de segurar (do Blender) de cada item; nas animações, 'segura'/'concha' viram a pose do item que está na mão
-const POSE_ITEM = { maca: 'concha', banana: 'concha', lata: 'segura', agua: 'segura', caixa: 'segura', bandagem: 'curativo', carregador: 'carregador', dinamite: 'dinamite' };
+const POSE_ITEM = { maca: 'concha', banana: 'concha', lata: 'segura', agua: 'garrafa', caixa: 'segura', bandagem: 'curativo', carregador: 'carregador', dinamite: 'dinamite' };
 
 // ------------------------------------------------------------------ animações (quadros-chave)
 // canais: baixa (arma guardada 0..1), lD/lE (mão livre da pegada 0..1), pD/pE (pulso no espaço da câmera), rD/rE (giro da mão, Euler XYZ),
@@ -181,41 +186,47 @@ const ANIMS = {
   trocar: { dur: 0.55, k: [
     { t: 0, baixa: 0, troca: 0 }, { t: 0.24, baixa: 1, troca: 0 }, { t: 0.25, baixa: 1, troca: 1 }, { t: 0.55, baixa: 0, troca: 1 }] },
   pegar: { dur: 0.95, k: [
-    { t: 0, baixa: 0, lD: 0, pD: REPOUSO_D, rD: [0, 0, 0], fD: ['aberta', 'aberta', 0], iv: 0 },
-    { t: 0.2, baixa: 1, lD: 0.4 },
+    { t: 0, baixa: 0, lD: 0, lE: 0, pD: REPOUSO_D, rD: [0, 0, 0], fD: ['aberta', 'aberta', 0], pE: REPOUSO_E, rE: [0.3, 0.2, 0.3], fE: ['relaxada', 'relaxada', 0], iv: 0 },
+    { t: 0.2, baixa: 1, lD: 0.4, lE: 0.6, pE: [-0.17, -0.23, -0.36] }, // armas-v2.1: a esquerda solta da arma e acompanha (relaxada, à vista)
     { t: 0.36, lD: 1, pD: [0.07, -0.19, -0.5], rD: [-0.35, 0.2, 0.35], fD: ['aberta', 'aberta', 0], iv: 0 },
     { t: 0.46, pD: [0.06, -0.2, -0.49], rD: [-0.35, 0.2, 0.35], fD: ['aberta', 'concha', 1], iv: 1 },
+    { t: 0.5, lE: 1, pE: [-0.15, -0.21, -0.35], rE: [0.45, 0.3, 0.4] },
     { t: 0.6, pD: [0.12, -0.15, -0.36], rD: [0.55, 0.15, 3.0], iv: 1 }, // V2b: mostra o item na palma
     { t: 0.66, pD: [0.12, -0.155, -0.36] },
-    { t: 0.8, pD: [0.24, -0.38, -0.24], rD: [0.2, 0.4, 0.6], iv: 1 },
-    { t: 0.82, iv: 0, baixa: 1, lD: 1 },
-    { t: 0.95, baixa: 0, lD: 0 }] },
-  comer: { dur: 1.7, k: [ // V2b: palma para cima na frente dos olhos (a fruta aparece), depois à boca um pouco à direita do nariz
-    { t: 0, baixa: 0, lD: 0, pD: REPOUSO_D, rD: [0.3, 0.3, 0.6], fD: ['concha', 'concha', 0], iv: 1 },
-    { t: 0.2, baixa: 1, lD: 0.5 },
-    { t: 0.42, lD: 1, pD: [0.12, -0.15, -0.36], rD: [0.55, 0.15, 3.0] },
-    { t: 0.62, pD: [0.07, -0.115, -0.26], rD: [1.05, 0.1, 3.0] }, { t: 0.74, pD: [0.09, -0.135, -0.3] },
-    { t: 0.88, pD: [0.07, -0.115, -0.26] }, { t: 1.0, pD: [0.09, -0.135, -0.3] },
-    { t: 1.14, pD: [0.07, -0.115, -0.26] }, { t: 1.28, pD: [0.12, -0.15, -0.35], rD: [0.6, 0.15, 3.0] },
-    { t: 1.45, pD: REPOUSO_D, rD: [0.3, 0.3, 0.6], iv: 1, baixa: 1, lD: 1 }, { t: 1.46, iv: 0 },
-    { t: 1.7, baixa: 0, lD: 0 }] },
-  beber: { dur: 1.7, k: [
-    { t: 0, baixa: 0, lD: 0, pD: REPOUSO_D, rD: [0, 0.2, 1.4], fD: ['segura', 'segura', 0], iv: 1 },
-    { t: 0.2, baixa: 1, lD: 0.5 },
-    { t: 0.45, lD: 1, pD: [0.07, -0.13, -0.26], rD: [0.1, 0.25, 1.45] },
-    { t: 0.7, pD: [0.04, -0.1, -0.24], rD: [1.15, 0.25, 1.45] },
-    { t: 1.15, pD: [0.04, -0.09, -0.23], rD: [1.35, 0.25, 1.45] },
-    { t: 1.4, pD: REPOUSO_D, rD: [0, 0.2, 1.4], iv: 1, baixa: 1, lD: 1 }, { t: 1.41, iv: 0 },
-    { t: 1.7, baixa: 0, lD: 0 }] },
-  curativo: { dur: 2.3, k: [
+    { t: 0.8, pD: [0.24, -0.38, -0.24], rD: [0.2, 0.4, 0.6], iv: 1, lE: 1, pE: [-0.16, -0.22, -0.36] },
+    { t: 0.83, iv: 0, baixa: 1, lD: 1 },
+    { t: 0.95, baixa: 0, lD: 0, lE: 0 }] },
+  // armas-v2.1: comer/beber/curativo refeitos — o item vem à BOCA (embaixo do centro, perto da câmera), mordidas/goles com ritmo, e a mão
+  // esquerda não fica parada: sobe relaxada até o peito e acompanha (balança um pouco a cada mordida/gole)
+  comer: { dur: 1.75, k: [ // palma para cima mostrando a fruta, depois à boca com 3 mordidas
+    { t: 0, baixa: 0, lD: 0, lE: 0, pD: REPOUSO_D, rD: [0.3, 0.3, 0.6], fD: ['concha', 'concha', 0], pE: REPOUSO_E, rE: [0.3, 0.2, 0.3], fE: ['relaxada', 'relaxada', 0], iv: 1 },
+    { t: 0.2, baixa: 1, lD: 0.5, lE: 0.5 },
+    { t: 0.42, lD: 1, lE: 1, pD: [0.11, -0.16, -0.34], rD: [0.6, 0.15, 3.0], pE: [-0.15, -0.215, -0.34], rE: [0.55, 0.35, 0.45] },
+    { t: 0.62, pD: [0.035, -0.118, -0.215], rD: [1.15, 0.05, 3.0], pE: [-0.14, -0.2, -0.33] },
+    { t: 0.74, pD: [0.05, -0.135, -0.25], pE: [-0.145, -0.207, -0.335] },
+    { t: 0.88, pD: [0.035, -0.118, -0.215], pE: [-0.14, -0.2, -0.33] }, { t: 1.0, pD: [0.05, -0.135, -0.25], pE: [-0.145, -0.207, -0.335] },
+    { t: 1.14, pD: [0.035, -0.118, -0.215], pE: [-0.14, -0.2, -0.33] }, { t: 1.3, pD: [0.11, -0.16, -0.33], rD: [0.65, 0.15, 3.0], pE: [-0.15, -0.215, -0.34] },
+    { t: 1.48, pD: REPOUSO_D, rD: [0.3, 0.3, 0.6], iv: 1, baixa: 1, lD: 1, pE: REPOUSO_E, lE: 1 }, { t: 1.49, iv: 0 },
+    { t: 1.75, baixa: 0, lD: 0, lE: 0 }] },
+  beber: { dur: 1.75, k: [ // garrafa em pé, sobe até a boca e inclina (fundo para cima) em dois goles
+    { t: 0, baixa: 0, lD: 0, lE: 0, pD: REPOUSO_D, rD: [0, 0.2, 1.4], fD: ['segura', 'segura', 0], pE: REPOUSO_E, rE: [0.3, 0.2, 0.3], fE: ['relaxada', 'relaxada', 0], iv: 1 },
+    { t: 0.2, baixa: 1, lD: 0.5, lE: 0.5 },
+    { t: 0.45, lD: 1, lE: 1, pD: [0.075, -0.15, -0.28], rD: [0.1, 0.25, 1.45], pE: [-0.15, -0.215, -0.34], rE: [0.55, 0.35, 0.45] },
+    { t: 0.68, pD: [0.035, -0.11, -0.22], rD: [1.15, 0.25, 1.45], pE: [-0.14, -0.2, -0.33] },
+    { t: 0.9, pD: [0.033, -0.104, -0.215], rD: [1.3, 0.25, 1.45], pE: [-0.145, -0.207, -0.335] },
+    { t: 1.15, pD: [0.03, -0.098, -0.21], rD: [1.45, 0.25, 1.45], pE: [-0.14, -0.2, -0.33] },
+    { t: 1.42, pD: REPOUSO_D, rD: [0, 0.2, 1.4], iv: 1, baixa: 1, lD: 1, pE: REPOUSO_E, lE: 1 }, { t: 1.43, iv: 0 },
+    { t: 1.75, baixa: 0, lD: 0, lE: 0 }] },
+  curativo: { dur: 2.3, k: [ // antebraço esquerdo na frente (acima da barra rápida), a direita dá voltas com o rolo em volta do pulso
     { t: 0, baixa: 0, lD: 0, lE: 0, pD: REPOUSO_D, pE: REPOUSO_E, rD: [0.3, 0.3, 0.8], rE: [0, 0, 0], fD: ['segura', 'segura', 0], fE: ['relaxada', 'relaxada', 0], iv: 1, faixa: 0 },
     { t: 0.22, baixa: 1, lD: 0.4, lE: 0.4 },
-    { t: 0.5, lD: 1, lE: 1, pE: [-0.04, -0.035, -0.34], rE: [0.15, 0.5, 0.25], pD: [0.07, -0.01, -0.32], rD: [0.4, 0.4, 1.0] }, // V2.1: mais alto (~57% da altura da tela, longe da barra rápida)
-    // a mão direita dá voltas em torno da mão esquerda (o círculo é somado no código: canal 'volta')
+    { t: 0.5, lD: 1, lE: 1, pE: [-0.035, -0.02, -0.33], rE: [0.15, 0.5, 0.25], pD: [0.07, 0.0, -0.31], rD: [0.4, 0.4, 1.0] },
     { t: 0.55, volta: 0, faixa: 0 },
-    { t: 1.75, volta: 2.5, faixa: 1 },
+    { t: 1.15, pE: [-0.04, -0.012, -0.33] },
+    { t: 1.75, volta: 2.5, faixa: 1, pE: [-0.035, -0.02, -0.33] },
     { t: 1.85, pD: [0.16, -0.25, -0.28], iv: 1, lD: 1 }, { t: 1.86, iv: 0 },
-    { t: 2.05, pE: [-0.1, -0.2, -0.36], rE: [-0.2, 0.3, 0.6], lE: 1, baixa: 1 },
+    { t: 2.0, pE: [-0.06, -0.05, -0.32], rE: [0.5, 0.9, 0.4] }, // olha a faixa (gira o pulso)
+    { t: 2.12, pE: [-0.1, -0.2, -0.36], rE: [-0.2, 0.3, 0.6], lE: 1, baixa: 1 },
     { t: 2.3, baixa: 0, lD: 0, lE: 0, pE: REPOUSO_E }] },
   usar: { dur: 0.55, k: [
     { t: 0, lE: 0, pE: REPOUSO_E, rE: [0, 0, 0], fE: ['relaxada', 'aberta', 0] },
@@ -239,6 +250,13 @@ const ANIMS = {
     { t: 0.9, pE: [0.0, -0.18, -0.37] },
     { t: 1.05, inc: 1, lE: 1 },
     { t: 1.3, inc: 0, lE: 0 }] },
+  // armas-v2: uma bala/cartucho por vez (revólver, escopeta, ferrolho): a mão esquerda leva a bala até a arma e volta
+  cartucho: { dur: 0.45, k: [
+    { t: 0, lE: 0, pE: REPOUSO_E, rE: [0.6, 0, 0], fE: ['segura', 'segura', 0], iv: 0, inc: 0 },
+    { t: 0.08, lE: 0.7, inc: 0.5 },
+    { t: 0.16, lE: 1, pE: [-0.06, -0.15, -0.34], rE: [0.45, -0.1, 0.1], iv: 1 },
+    { t: 0.3, pE: [0.04, -0.15, -0.36], rE: [0.35, -0.2, 0.2], fE: ['segura', 'segura', 0] }, { t: 0.31, iv: 0, fE: ['segura', 'aberta', 1] },
+    { t: 0.45, lE: 0, inc: 0 }] },
 };
 
 const dedosNum = (v, tr) => { const A = POSE_ARR(tr?.[v[0]] || v[0]), B = POSE_ARR(tr?.[v[1]] || v[1]); return A.map((x, i) => lerp(x, B[i], v[2])); };
@@ -260,6 +278,36 @@ function amostra(anim, t, tr) {
   return o;
 }
 
+// armas-v2.1: PONTA DOS OMBROS. Na vida real a ponta do ombro só aparece no extremo da periferia, como uma borda arredondada, escura e fora
+// de foco. Antes era o deltoide da malha (elipsoide de 5,6 cm a 24 cm do olho): inteiro e nítido, mais para dentro da tela. Agora: 2 quadros
+// pequenos presos aos cantos de baixo (espaço da tela, unidade = meia altura), com um deltoide arredondado cujo centro fica FORA do canto (só a
+// ponta entra), borda bem desfocada, quase preto com um leve brilho na crista, e a sombra do corpo no canto. Segue passo/respiração/giro pelos
+// mesmos números dos ossos dos ombros (que continuam sendo a âncora do IK dos braços: as poses não mudam).
+const PONTA = { qw: 0.85, qh: 0.95, c: [0.04, -1.2], r: [0.64, 0.42], giro: -0.45 };
+function criaPontas() {
+  const g = new THREE.BufferGeometry(), lado = [], uv = [], ix = [];
+  for (const s of [-1, 1]) { const b = lado.length; for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 1]]) { lado.push(s); uv.push(u, v); } ix.push(b, b + 2, b + 1, b, b + 3, b + 2); }
+  g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(24), 3)); // a posição sai do shader (espaço da tela)
+  g.setAttribute('lado', new THREE.Float32BufferAttribute(lado, 1)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(ix);
+  const mat = new THREE.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide,
+    uniforms: { uAsp: { value: 2 }, uOffE: { value: new THREE.Vector2() }, uOffD: { value: new THREE.Vector2() }, uLuz: { value: 1 }, uAlfa: { value: 1 } },
+    vertexShader: `attribute float lado; varying vec2 vP; varying float vL; uniform float uAsp;
+      void main() { vP = vec2(uAsp - uv.x * ${PONTA.qw.toFixed(3)}, -1.0 + uv.y * ${PONTA.qh.toFixed(3)}); vL = lado; gl_Position = vec4(lado * vP.x / uAsp, vP.y, 0.0, 1.0); }`,
+    fragmentShader: `varying vec2 vP; varying float vL; uniform float uAsp, uLuz, uAlfa; uniform vec2 uOffE, uOffD;
+      void main() {
+        vec2 c = vec2(uAsp + ${PONTA.c[0].toFixed(3)}, ${PONTA.c[1].toFixed(3)}) + (vL > 0.0 ? uOffD : uOffE);
+        vec2 q = vP - c; float ca = cos(${PONTA.giro.toFixed(3)}), sa = sin(${PONTA.giro.toFixed(3)}); q = vec2(ca * q.x - sa * q.y, sa * q.x + ca * q.y);
+        float d = length(q / vec2(${PONTA.r[0].toFixed(3)}, ${PONTA.r[1].toFixed(3)}));
+        float m = (1.0 - smoothstep(0.55, 1.12, d)) * 0.94;                       // deltoide fora de foco (borda larga e suave)
+        float rim = smoothstep(0.45, 0.8, d) * (1.0 - smoothstep(0.8, 1.05, d)) * clamp(q.y * 4.0 + 0.5, 0.0, 1.0); // crista pega um pouco de luz
+        vec3 cor = vec3(0.13, 0.13, 0.145) * (0.7 + 1.1 * rim) * uLuz;            // camiseta grafite na sombra
+        float v = (1.0 - smoothstep(0.0, 1.0, length((vP - vec2(uAsp, -1.0)) / vec2(0.6, 0.5)))) * 0.25; // sombra do corpo no canto
+        float a = m + v * (1.0 - m);
+        gl_FragColor = vec4(a > 0.001 ? cor * m / a : vec3(0.0), a * uAlfa);
+      }` });
+  const me = new THREE.Mesh(g, mat); me.name = 'pontas_ombros'; me.frustumCulled = false; me.renderOrder = 998; return me;
+}
+
 // ------------------------------------------------------------------ classe
 export class Maos {
   constructor(game, level, vm) {
@@ -273,6 +321,9 @@ export class Maos {
     // luz do sol/lua também na cena da arma (antes só havia a luz do céu): mãos e arma com volume
     this.sol = new THREE.DirectionalLight(0xffffff, 0); this.sol.name = 'maos_sol';
     game.vmScene.add(this.sol, this.sol.target);
+    // armas-v2.1: ponta dos ombros (borda escura e desfocada nos cantos de baixo); some junto com os braços (luneta, morte)
+    this.pontas = criaPontas(); game.vmScene.add(this.pontas);
+    this.pontas.onBeforeRender = () => { const u = this.pontas.material.uniforms; if (u && u.uAlfa) u.uAlfa.value = this.mesh && this.mesh.visible ? 1 : 0; }; // integracao-3: tolera material trocado (testes)
     this._tmp = { a: new V3(), b: new V3(), c: new V3(), d: new V3(), q: new Q4(), q2: new Q4(), m: new M4(), m2: new M4(), e: new THREE.Euler() };
     // V3: malha modelada no Blender (.glb). Até carregar (ou se falhar) fica a V2.1 feita no código. '#maos21' no endereço força a V2.1.
     this.versao = 'v21'; this.v3 = false; this.erroV3 = null;
@@ -585,6 +636,10 @@ float pzN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
       if (ordem.join() !== esperado.join()) throw new Error('poses do glb com ordem de ossos diferente');
       for (const n in ex.poses.poses) { const P = ex.poses.poses[n]; tab[n] = { q: Float32Array.from(P.q) };
         if (P.H) this.H3[n] = new M4().fromArray(P.H); if (P.K) this.K3 = new M4().fromArray(P.K); }
+      // armas-v2.1: + poses das armas de fogo (gat_<arma>, apo_<arma>, pen_<arma>, bala, puxa), mesma convenção
+      this.K3p = {};
+      for (const n in PEGADA.poses) { const P = PEGADA.poses[n]; tab[n] = { q: Float32Array.from(P.q) };
+        if (P.H) this.H3[n] = new M4().fromArray(P.H); if (P.K) this.K3p[n] = new M4().fromArray(P.K); }
       POSES_ATIVAS = tab; this.poseQ = true; this.versao = 'v3.1';
     }
     this.setPele(this.pele);
@@ -604,6 +659,11 @@ float pzN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     dist = Math.max(Math.abs(L1 - L2) + 1e-3, dist);
     const a = (L1 * L1 - L2 * L2 + dist * dist) / (2 * dist), h = Math.sqrt(Math.max(0, L1 * L1 - a * a));
     const pole = T.b.set(sgn * 0.9, -1, 0.25); pole.addScaledVector(dir, -pole.dot(dir)).normalize();
+    // armas-v2.2: o cotovelo vai para o ponto do círculo possível mais perto de onde o antebraço continua a mão (pulso sem dobrar de lado);
+    // POLO_PULSO[L] = quanto puxa (0 = cotovelo fixo para fora/baixo da v2.1)
+    const kp = POLO_PULSO[L];
+    if (kp > 0) { const v = T.e2 || (T.e2 = new V3()); v.set(0, 0, 1).applyQuaternion(alvo.q).multiplyScalar(L2).add(W).sub(S).addScaledVector(dir, -a);
+      v.addScaledVector(dir, -v.dot(dir)); if (v.lengthSq() > 1e-8) { v.normalize(); pole.multiplyScalar(1 - kp).addScaledVector(v, kp); pole.addScaledVector(dir, -pole.dot(dir)).normalize(); } }
     const E = T.c.copy(S).addScaledVector(dir, a).addScaledVector(pole, h);
     const yMao = T.d.set(0, 1, 0).applyQuaternion(alvo.q);
     const ba = b[o['ante' + L]]; this._seg(ba, E, W, yMao, esc);
@@ -657,17 +717,18 @@ float pzN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
   _inicia(a) {
     this.anim = a; this.t = 0;
     if (a.item) { const mod = MODELO_ITEM[a.item] || 'caixa'; a.mod = mod;
-      if (mod === 'caixa') { const d = ITEMS[a.item]; this._corCaixa(d ? d.color : 0x888888); const s = d ? d.size : [0.1, 0.1, 0.1]; a.esc = s.map(v => Math.min(0.22, Math.max(0.03, v))); } }
+      if (mod === 'caixa') { const d = ITEMS[a.item]; this._corCaixa(d ? d.color : 0x888888); const s = d ? d.size : [0.1, 0.1, 0.1]; a.esc = a.escItem || s.map(v => Math.min(0.22, Math.max(0.03, v))); } } // armas-v2: escItem = tamanho de uma bala/cartucho
   }
   trocar(para) { if (this.anim?.nome === 'trocar') { this.anim.para = para; return; } this.tocar('trocar', { para }); }
   pegar(id) { this.tocar('pegar', { item: id }); }
   usarItem(id) {
     const d = ITEMS[id]; if (!d || !d.use) return;
     if (d.use.hp) { this.tocar('curativo', { item: id }); this.faixaT = 45; }
-    else this.tocar(id === 'agua' ? 'beber' : 'comer', { item: id });
+    else this.tocar(id === 'agua' || id === 'lata_feijao' ? 'beber' : 'comer', { item: id }); // armas-v2.1: a lata vai à boca inclinada (como a garrafa)
   }
   gesto(nome) { if (nome === 'arremessar') this.tocar('arremessar', { item: 'dinamite' }); else this.tocar(nome === 'usar' ? 'usar' : nome); }
-  recarregar() { this.tocar('recarregar', { item: 'municao_9mm' }); }
+  // dur = segundos da recarga do jogo (a animação de 1,3 s estica ou encolhe para caber)
+  recarregar(dur) { this.tocar('recarregar', { item: 'municao_9mm', vel: dur > 0 ? ANIMS.recarregar.dur / dur : 1 }); }
   imediato(i) { this.armaVisivel = i; } // reinício: sem animação
 
   // ---------------------------------------------------------------- por quadro (Player._viewModel)
@@ -680,12 +741,11 @@ float pzN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
   // antes da pose da arma: avança o tempo das animações e decide qual arma aparece
   avancar(dt, P) {
     this.tPronto += dt;
-    // munição entrou com a pistola na mão → recarregar (o jogo não tem recarga própria; o carregador "entra" só na apresentação)
-    const am = P.ammo; if (this.ammo0 !== null && am > this.ammo0 && P.w === 2 && this.tPronto > 1.5) this.recarregar(); this.ammo0 = am;
+    // armas-v2: a recarga agora é do jogo (armas_jogo.js chama recarregar com o tempo de verdade); pegar munição não anima mais
     if (this.faixaT > 0) this.faixaT -= dt;
     let o = {};
     if (this.anim) {
-      this.t += dt; const A = ANIMS[this.anim.nome];
+      this.t += dt * (this.anim.vel || 1); const A = ANIMS[this.anim.nome];
       o = amostra(A, Math.min(this.t, A.dur), this.poseQ && this.anim.mod ? this._troca(this.anim.mod) : null);
       if (this.anim.nome === 'trocar' && o.troca >= 1 && this.anim.para !== undefined) this.armaVisivel = this.anim.para;
       if (this.t >= A.dur) { if (this.anim.nome === 'trocar' && this.anim.para !== undefined) this.armaVisivel = this.anim.para; this.anim = this.fila.shift() || null; if (this.anim) this._inicia(this.anim); }
@@ -719,27 +779,45 @@ float pzN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     const zS = -0.24, hV = -zS * tanV, hH = hV * asp, mob = !!G.mobile;
     // celular deitado: direito entre a barra rápida e os botões (antes ficava atrás deles), esquerdo mais para fora (o controle é transparente)
     const fx = asp < 1 ? 0.78 : mob ? 0.42 : 0.6, fxE = asp < 1 ? 0.78 : mob ? 0.6 : 0.6;
-    const ombro = [hH * fx, -hV - 0.022 + (asp < 1 ? -0.01 : 0)];
+    // armas-v2.1: o ombro (âncora do IK) fica ABAIXO e um pouco atrás da borda de baixo da vista, como nas poses das armas de fogo (ombros em
+    // armas_jogo.js: y −0,22…−0,26, z −0,08…−0,2). Antes ficava 2,2 cm abaixo da borda a 24 cm do olho e o braço de cima (manga) subia para dentro
+    // da tela: um bloco escuro nítido que parecia o ombro inteiro. Agora só o antebraço entra; a ponta do ombro é a borda desfocada (criaPontas).
+    const zO = -0.18, ombro = [hH * fx, -hV - 0.08 + (asp < 1 ? -0.01 : 0)];
     const S = this._S || (this._S = { D: new V3(), E: new V3() }); // reaproveitados (sem lixo por quadro)
-    S.D.set(ombro[0] + atraso - 0.012 * run, ombro[1] + comum - bal, zS + 0.01 * run); S.E.set(-hH * fxE + atraso + 0.012 * run, ombro[1] + comum + bal, zS + 0.01 * run);
+    S.D.set(ombro[0] + atraso - 0.012 * run, ombro[1] + comum - bal, zO + 0.01 * run); S.E.set(-hH * fxE + atraso + 0.012 * run, ombro[1] + comum + bal, zO + 0.01 * run);
+    // armas-v2.1: arma de fogo na mão: ombros da pose da arma (direito perto da coronha, esquerdo mais para dentro e baixo: o antebraço sobe de baixo)
+    const of = iv === 2 && this.ombrosFogo;
+    if (of) { S.D.set(of.D.x + atraso, of.D.y + comum - bal, of.D.z); S.E.set(of.E.x + atraso, of.E.y + comum + bal, of.E.z); }
     const mostra = this.mostrarOmbros && (!visao || (visao.ligado && visao.ombros));
-    for (const L of ['D', 'E']) { const b = this.ossosList[this.ossos['ombro' + L]]; b.position.copy(S[L]); b.quaternion.identity(); b.scale.setScalar(mostra ? 1 : 0); }
+    // armas-v2.1: o deltoide da malha não aparece mais (era o "ombro inteiro e nítido"); o osso continua como âncora do IK. No lugar: a ponta
+    // desfocada no extremo do canto, que anda com o mesmo passo/respiração/giro (deslocamento em meia-altura da tela; esquerda espelhada em x)
+    for (const L of ['D', 'E']) { const b = this.ossosList[this.ossos['ombro' + L]]; b.position.copy(S[L]); b.quaternion.identity(); b.scale.setScalar(0); }
+    if (this.pontas) { const U = this.pontas.material.uniforms, k = 1 / hV;
+      this.pontas.visible = mostra; U.uAsp.value = asp;
+      U.uOffD.value.set((atraso - 0.012 * run) * k, (comum - bal) * k * 1.4); U.uOffE.value.set((-atraso - 0.012 * run) * k, (comum + bal) * k * 1.4);
+      const si = G.sun ? G.sun.intensity : 2; U.uLuz.value = 0.35 + 0.65 * Math.min(1, Math.max(0, si / 2.2)); }
     const ps = this._pose || (this._pose = {}); ps.ombroD = S.D.y; ps.ombroE = S.E.y; ps.atraso = atraso; ps.x = ombro[0]; // lido por `pose` (cópia)
     // ---- alvos das mãos: pegada da arma (no modelo) ou repouso; misturado com a animação
     m.updateMatrix();
-    const peg = PEGADAS[iv] || PEGADAS[0];
+    const peg = (iv === 2 && this.pegadaFogo) || PEGADAS[iv] || PEGADAS[0]; // armas-v2: pegada da arma de fogo montada (armas_jogo.js)
     for (const L of ['D', 'E']) {
       const pg = peg[L];
       const alvo = this._alvo(L) || (this._alvos = this._alvos || {}, this._alvos[L] = { p: new V3(), q: new Q4(), f: new Float32Array(60) });
-      if (pg && pg.apoio && this.poseQ && this.K3) this._apoio(alvo); // V3.1: mão de apoio = mão direita · K (do Blender)
+      if (pg && pg.apoio && this.poseQ && (this.K3p?.[pg.pose] || this.K3)) this._apoio(alvo, pg.pose); // V3.1: mão de apoio = mão direita · K (do Blender)
       else if (pg) this._pegada(m, pg, L === 'D', alvo);
-      else { // mão sem pegada (esquerda com o taco): pronta, embaixo à esquerda
-        // V3.1: mais perto e mais alta (aparece acima do joystick), dorso virado para a câmera: o mostrador do relógio fica de frente
-        const v31 = this.poseQ;
-        alvo.p.set((v31 ? -0.275 : -0.32 + 0.01 * Math.sin(ph)) * kx + (v31 ? 0.01 * Math.sin(ph) * kx : 0), (v31 ? -0.135 : -0.165) - (P.swingT >= 0 ? 0.02 : 0) + Math.sin(ph * 2) * 0.006 * hs * B - 0.04 * run, (v31 ? -0.37 : -0.42) + 0.03 * run);
-        if (v31) { const r = this.ajusteE || REPOUSO3_E; alvo.q.setFromEuler(T.e.set(r[0], r[1], r[2])); } else alvo.q.setFromEuler(T.e.set(-0.1, -0.3, 0.22));
-        alvo.f.set(POSE_ARR('relaxada')); // V2.1: menos girada: o mostrador do relógio fica mais de frente
+      else { // mão sem pegada (esquerda livre): pronta, embaixo à esquerda, viva — respira, balança ao andar e "bombeia" ao correr
+        // armas-v2.1: antes ficava parada (só um seno pequeno); agora segue o passo (lado e altura), o atraso do giro da câmera e a respiração
+        const v31 = this.poseQ, sw = Math.sin(ph), sw2 = Math.sin(ph * 2);
+        alvo.p.set((v31 ? -0.275 : -0.32) * kx + 0.012 * sw * hs * B * kx + atraso * 0.6, (v31 ? -0.135 : -0.165) - (P.swingT >= 0 ? 0.02 : 0) + sw2 * 0.008 * hs * B + resp * 1.4 - 0.04 * run,
+          (v31 ? -0.37 : -0.42) + 0.03 * run + 0.045 * sw * run);
+        const r = v31 ? (this.ajusteE || REPOUSO3_E) : [-0.1, -0.3, 0.22];
+        alvo.q.setFromEuler(T.e.set(r[0] + 0.08 * sw * hs * B + 0.25 * run * sw, r[1] - resp * 3, r[2] + 0.05 * sw2 * hs * B));
+        const fa = POSE_ARR('relaxada'), fb = POSE_ARR('punho'), kf = 0.25 * run + 0.06 * (0.5 + 0.5 * Math.sin((P.breathT || 0) * 0.5)); // correndo, fecha um pouco
+        for (let i = 0; i < fa.length; i++) alvo.f[i] = lerp(fa[i], fb[i], kf);
       }
+      // armas-v2.1: animação da arma de fogo (armas_anim.js): a mão vai para a peça/pente/bala (alvo já no espaço da câmera)
+      const ov = iv === 2 && this.fogoMaos && this.fogoMaos[L];
+      if (ov && ov.w > 0) { alvo.p.lerp(ov.p, ov.w); alvo.q.slerp(ov.q, ov.w); const fa = POSE_ARR(ov.pose); for (let i = 0; i < fa.length; i++) alvo.f[i] = lerp(alvo.f[i], fa[i], ov.w); }
       const l = o['l' + L] || 0;
       if (l > 0) {
         const pa = o['p' + L] || (L === 'D' ? REPOUSO_D : REPOUSO_E), ra = o['r' + L] || [0, 0, 0];
@@ -748,6 +826,8 @@ float pzN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
           const ang = o.volta * Math.PI * 2; const pe = o.pE || REPOUSO_E;
           T.b.set(pe[0] * kx + 0.075 * Math.cos(ang) + 0.03, pe[1] + 0.05 * Math.sin(ang), pe[2] + 0.04 * Math.sin(ang) + 0.01);
         }
+        // armas-v2.1: mão em animação também respira e acompanha o passo (não fica dura no meio da ação)
+        T.b.x += (L === 'D' ? -bal : bal) * 0.5 * kx; T.b.y += comum * 0.8;
         alvo.p.lerp(T.b, l);
         T.q.setFromEuler(T.e.set(ra[0], L === 'D' ? ra[1] : -ra[1], L === 'D' ? -ra[2] : ra[2]));
         alvo.q.slerp(T.q, l);
@@ -787,6 +867,11 @@ float pzN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
   _pegada(m, pg, dir, alvo) {
     const T = this._tmp;
     const H = this.poseQ && this.H3[pg.pose];
+    if (H && pg.G) { // armas-v2.1: frame do objeto pronto (no espaço da arma): mão = arma · G · H⁻¹ (esquerda: G já espelhado, H espelhado)
+      T.m.copy(pg.G).multiply(T.m2.copy(dir ? H : this._esp(H, T.m2)).invert());
+      T.m2.multiplyMatrices(m.matrix, T.m); T.m2.decompose(alvo.p, alvo.q, T.d);
+      alvo.f.set(POSE_ARR(pg.pose)); return;
+    }
     if (H) { // V3.1: mão = frame do cabo (eixo, costas, ponto) · H⁻¹ (H = cabo na mão, medido no Blender); esquerda espelha H
       const X = T.a.fromArray(pg.eixo).multiplyScalar(dir ? -1 : 1).normalize();
       const Y = T.b.fromArray(pg.costas); Y.addScaledVector(X, -Y.dot(X)).normalize();
@@ -809,10 +894,10 @@ float pzN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
   }
 
   // V3.1: mão de apoio da pistola = mão direita (já posta) · K (frame da mão esquerda no frame da direita, do Blender)
-  _apoio(alvo) {
-    const T = this._tmp, d = this._alvo('D');
-    T.m.compose(d.p, d.q, T.d.set(1, 1, 1)).multiply(this.K3); T.m.decompose(alvo.p, alvo.q, T.d);
-    alvo.f.set(POSE_ARR('apoio'));
+  _apoio(alvo, pose) {
+    const T = this._tmp, d = this._alvo('D'), K = (pose && this.K3p?.[pose]) || this.K3;
+    T.m.compose(d.p, d.q, T.d.set(1, 1, 1)).multiply(K); T.m.decompose(alvo.p, alvo.q, T.d);
+    alvo.f.set(POSE_ARR(pose && this.K3p?.[pose] ? pose : 'apoio'));
   }
   // espelho em X de uma matriz rígida (Mx · H · Mx): lado esquerdo
   _esp(H, out) { const e = out.copy(H).elements; e[1] = -e[1]; e[2] = -e[2]; e[4] = -e[4]; e[8] = -e[8]; e[12] = -e[12]; return out; }
@@ -867,6 +952,6 @@ float pzN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     return { anim: a ? a.nome : null, t: +this.t.toFixed(3), fila: this.fila.map(x => x.nome), armaVisivel: this.armaVisivel, baixa: +this.baixa.toFixed(3),
       itemVisivel: vis, faixa: this.ossosList[this.ossos.faixa].scale.x > 0, visivel: this.mesh.visible, tri: this.tri, ossos: this.ossosList.length,
       chamadas: this.mesh.visible ? 1 : 0, real: this.real, versao: this.versao, posesBlender: !!this.poseQ, erroV3: this.erroV3, pele: '#' + this.pele.getHexString(), contagem: { ...this.contagem }, pose: this.pose,
-      ombros: this.ossosList[this.ossos.ombroD].scale.x > 0 };
+      ombros: this.pontas ? this.pontas.visible : this.ossosList[this.ossos.ombroD].scale.x > 0 };
   }
 }

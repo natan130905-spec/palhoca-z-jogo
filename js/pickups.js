@@ -4,6 +4,7 @@
 // Pedido H: a lata de feijão (única outra comida do jogo) também tem modelo próprio (Meshy, sem marca; 240 tri, Leve 100; lata.webp).
 import * as THREE from 'three';
 import { ITEMS, newUid } from './items.js';
+import { ITEM_ALIAS, normArma } from './armas_estado.js';
 import { lerGLB, base64ParaBuffer } from './cidade_p1.js';
 const MODELO_ITEM = { agua: 'garrafa', lata_feijao: 'lata', maca: 'maca', banana: 'banana' }; // item → modelo próprio (game/models/itens/<nome>[_leve].glb.txt)
 
@@ -48,18 +49,20 @@ export class WorldItems {
   }
 
   // cria um item no mundo; y = altura da superfície onde ele está (chão = 0)
-  spawn(id, qty, x, y, z, uid) {
+  spawn(id, qty, x, y, z, uid, a) {
     const d = ITEMS[id]; if (!d || !(qty > 0) || this.items.length >= CAP) return null;
     const it = { key: newUid(), id, qty: Math.min(Math.floor(qty), d.stack), x, y, z, ry: Math.random() * 6.28 };
     if (d.stack === 1) it.uid = uid || newUid();
+    if (d.arma) it.a = normArma(id, a).a; // armas-v2: arma no chão guarda acessórios e balas carregadas
     this.items.push(it); this._changed();
     return it;
   }
   // item de loot de mesa: parado sobre o tampo (sem flutuar nem girar), alinhado à mesa; src = "mesa:vaga"
-  spawnFixed(id, qty, x, y, z, ry, uid, src) {
+  spawnFixed(id, qty, x, y, z, ry, uid, src, a) {
     const d = ITEMS[id]; if (!d || !(qty > 0) || this.items.length >= CAP) return null;
     const it = { key: newUid(), id, qty: Math.min(Math.floor(qty), d.stack), x, y, z, ry, fix: true, src };
     if (d.stack === 1) it.uid = uid || newUid();
+    if (d.arma) it.a = normArma(id, a).a;
     this.items.push(it); this._changed(true);
     return it;
   }
@@ -100,13 +103,13 @@ export class WorldItems {
     this.mesh.instanceMatrix.needsUpdate = true;
     if (this._dirty && this.mesh.instanceColor) { this.mesh.instanceColor.needsUpdate = true; this._dirty = false; }
   }
-  toJSON() { return this.items.filter(it => !it.src).map(({ id, qty, x, y, z, uid, fix, ry }) => ({ id, qty, x: +x.toFixed(3), y: +y.toFixed(3), z: +z.toFixed(3), ...(uid ? { uid } : {}), ...(fix ? { f: 1, ry: +ry.toFixed(3) } : {}) })); }
+  toJSON() { return this.items.filter(it => !it.src).map(({ id, qty, x, y, z, uid, fix, ry, a }) => ({ id, qty, x: +x.toFixed(3), y: +y.toFixed(3), z: +z.toFixed(3), ...(uid ? { uid } : {}), ...(fix ? { f: 1, ry: +ry.toFixed(3) } : {}), ...(a ? { a } : {}) })); }
   load(arr) {
     for (const it of this.items) it.gone = true; // quem guardava referência (loot das mesas) sabe que sumiu
     this.items = [];
-    if (Array.isArray(arr)) for (const s of arr) if (s && ITEMS[s.id] && isFinite(s.x) && isFinite(s.z)) {
-      if (s.f && isFinite(s.ry)) { const it = this.spawnFixed(s.id, s.qty, +s.x, +s.y || 0, +s.z, +s.ry, s.uid); } // resto de loot sobre a mesa
-      else this.spawn(s.id, s.qty, +s.x, +s.y || 0, +s.z, s.uid); }
+    if (Array.isArray(arr)) for (const s0 of arr) { const s = s0 && ITEM_ALIAS[s0.id] ? { ...s0, id: ITEM_ALIAS[s0.id] } : s0; if (s && ITEMS[s.id] && isFinite(s.x) && isFinite(s.z)) {
+      if (s.f && isFinite(s.ry)) { const it = this.spawnFixed(s.id, s.qty, +s.x, +s.y || 0, +s.z, +s.ry, s.uid, undefined, s.a); } // resto de loot sobre a mesa
+      else this.spawn(s.id, s.qty, +s.x, +s.y || 0, +s.z, s.uid, s.a); } }
     this._changed();
   }
 }

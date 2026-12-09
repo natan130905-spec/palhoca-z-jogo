@@ -1,0 +1,378 @@
+{
+ "acessorios": {
+  "leve": {
+   "mira_ponto": 200,
+   "mira_holo": 124,
+   "luneta_4x": 420,
+   "pente_9mm_estendido": 24,
+   "pente_9mm_estendido__submetralhadora": 24,
+   "tambor_9mm": 124,
+   "pente_45_estendido": 24,
+   "pente_556_estendido": 48,
+   "tambor_556": 124,
+   "pente_762_estendido": 24,
+   "pente_762_estendido__fuzil_ferrolho": 24,
+   "extensor_tubo_12": 84,
+   "carregador_rapido_38": 184,
+   "silenciador_pistola": 220,
+   "silenciador_fuzil": 220,
+   "quebra_chamas": 112,
+   "estrangulador_12": 92,
+   "empunhadura_frontal": 100,
+   "lanterna_trilho": 168,
+   "laser_trilho": 104,
+   "coronha_tatica": 108,
+   "bytes": 243112
+  },
+  "alto": {
+   "mira_ponto": 400,
+   "mira_holo": 252,
+   "luneta_4x": 836,
+   "pente_9mm_estendido": 92,
+   "pente_9mm_estendido__submetralhadora": 92,
+   "tambor_9mm": 452,
+   "pente_45_estendido": 92,
+   "pente_556_estendido": 256,
+   "tambor_556": 452,
+   "pente_762_estendido": 92,
+   "pente_762_estendido__fuzil_ferrolho": 92,
+   "extensor_tubo_12": 180,
+   "carregador_rapido_38": 336,
+   "silenciador_pistola": 444,
+   "silenciador_fuzil": 444,
+   "quebra_chamas": 216,
+   "estrangulador_12": 188,
+   "empunhadura_frontal": 212,
+   "lanterna_trilho": 340,
+   "laser_trilho": 200,
+   "coronha_tatica": 240,
+   "bytes": 678940
+  }
+ },
+ "pistola_9": {
+  "leve": {
+   "corpo": 504,
+   "pente_padrao": 12,
+   "total": 516,
+   "bytes": 75048,
+   "encaixes": [
+    "boca",
+    "cano",
+    "mao_direita",
+    "mao_esquerda",
+    "mira",
+    "pente",
+    "trilho_baixo"
+   ]
+  },
+  "alto": {
+   "corpo": 924,
+   "pente_padrao": 28,
+   "total": 952,
+   "bytes": 285452,
+   "encaixes": [
+    "boca",
+    "cano",
+    "mao_direita",
+    "mao_esquerda",
+    "mira",
+    "pente",
+    "trilho_baixo"
+   ]
+  }
+ },
+ "pistola_compacta": {
+  "leve": {
+   "corpo": 480,
+   "pente_padrao": 12,
+   "total": 492,
+   "bytes": 72424,
+   "encaixes": [
+    "boca",
+    "cano",
+    "mao_direita",
+    "mao_esquerda",
+    "mira",
+    "pente",
+    "trilho_baixo"
+   ]
+  },
+  "alto": {
+   "corpo": 888,
+   "pente_padrao": 28,
+   "total": 916,
+   "bytes": 282360,
+   "encaixes": [
+    "boca",
+    "cano",
+    "mao_direita",
+    "mao_esquerda",
+    "mira",
+    "pente",
+    "trilho_baixo"
+   ]
+  }
+ },
+ "revolver_38": {
+  "leve": {
+   "corpo": 696,
+   "total": 696,
+   "bytes": 95828,
+   "encaixes": [
+    "boca",
+    "cano",
+    "mao_direita",
+    "mao_esquerda"
+   ]
+  },
+  "alto": {
+   "corpo": 1420,
+   "total": 1420,
+   "bytes": 338488,
+   "encaixes": [
+    "boca",
+    "cano",
+    "mao_direita",
+    "mao_esquerda"
+   ]
+  }
+ },
+ "pistola_45": {
+  "leve": {
+   "corpo": 592,
+   "pente_padrao": 12,
+   "total": 604,
+   "bytes": 91820,
+   "encaixes": [
+    "boca",
+    "cano",
+    "mao_direita",
+    "mao_esquerda",
+    "mira",
+    "pente",
+    "trilho_baixo"
+   ]
+  },
+  "alto": {
+   "corpo": 1092,
+   "pente_padrao": 28,
+   "total": 1120,
+   "bytes": 321956,
+   "encaixes": [
+    "boca",
+    "cano",
+    "mao_direita",
+    "mao_esquerda",
+    "mira",
+    "pente",
+    "trilho_baixo"
+   ]
+  }
+ },
+ "submetralhadora": {
+  "leve": {
+   "corpo": 792,
+   "pente_padrao": 24,
+   "coronha_padrao": 104,
+   "total": 920,
+   "bytes": 123236,
+   "encaixes": [
+    "boca",
+    "cano",
+    "coronha",
+    "mao_direita",
+    "mao_esquerda",
+    "mira",
+    "pente",
+    "trilho_baixo",
+    "trilho_lateral"
+   ]
+  },
+  "alto": {
+   "corpo": 1468,
+   "pente_padrao": 56,
+   "coronha_padrao": 200,
+   "total": 1724,
+   "bytes": 392212,
+   "encaixes": [
+    "boca",
+    "cano",
+    "coronha",
+    "mao_direita",
+    "mao_esquerda",
+    "mira",
+    "pente",
+    "trilho_baixo",
+    "trilho_lateral"
+   ]
+  }
+ },
+ "escopeta_bomba": {
+  "leve": {
+   "corpo": 528,
+   "pente_padrao": 36,
+   "coronha_padrao": 32,
+   "total": 596,
+   "bytes": 89584,
+   "encaixes": [
+    "boca",
+    "cano",
+    "coronha",
+    "mao_direita",
+    "mao_esquerda",
+    "mira",
+    "pente",
+    "trilho_lateral"
+   ]
+  },
+  "alto": {
+   "corpo": 940,
+   "pente_padrao": 76,
+   "coronha_padrao": 72,
+   "total": 1088,
+   "bytes": 296184,
+   "encaixes": [
+    "boca",
+    "cano",
+    "coronha",
+    "mao_direita",
+    "mao_esquerda",
+    "mira",
+    "pente",
+    "trilho_lateral"
+   ]
+  }
+ },
+ "escopeta_dupla": {
+  "leve": {
+   "corpo": 464,
+   "total": 464,
+   "bytes": 73020,
+   "encaixes": [
+    "boca",
+    "mao_direita",
+    "mao_esquerda"
+   ]
+  },
+  "alto": {
+   "corpo": 920,
+   "total": 920,
+   "bytes": 274520,
+   "encaixes": [
+    "boca",
+    "mao_direita",
+    "mao_esquerda"
+   ]
+  }
+ },
+ "carabina": {
+  "leve": {
+   "corpo": 828,
+   "pente_padrao": 48,
+   "coronha_padrao": 40,
+   "cano_padrao": 84,
+   "total": 1000,
+   "bytes": 129688,
+   "encaixes": [
+    "boca",
+    "cano",
+    "coronha",
+    "mao_direita",
+    "mao_esquerda",
+    "mira",
+    "pente",
+    "trilho_baixo",
+    "trilho_lateral"
+   ]
+  },
+  "alto": {
+   "corpo": 1556,
+   "pente_padrao": 256,
+   "coronha_padrao": 88,
+   "cano_padrao": 172,
+   "total": 2072,
+   "bytes": 440540,
+   "encaixes": [
+    "boca",
+    "cano",
+    "coronha",
+    "mao_direita",
+    "mao_esquerda",
+    "mira",
+    "pente",
+    "trilho_baixo",
+    "trilho_lateral"
+   ]
+  }
+ },
+ "fuzil_ferrolho": {
+  "leve": {
+   "corpo": 540,
+   "pente_padrao": 12,
+   "total": 552,
+   "bytes": 81672,
+   "encaixes": [
+    "boca",
+    "cano",
+    "mao_direita",
+    "mao_esquerda",
+    "mira",
+    "pente"
+   ]
+  },
+  "alto": {
+   "corpo": 1024,
+   "pente_padrao": 28,
+   "total": 1052,
+   "bytes": 259556,
+   "encaixes": [
+    "boca",
+    "cano",
+    "mao_direita",
+    "mao_esquerda",
+    "mira",
+    "pente"
+   ]
+  }
+ },
+ "fuzil_precisao": {
+  "leve": {
+   "corpo": 860,
+   "pente_padrao": 24,
+   "coronha_padrao": 52,
+   "cano_padrao": 132,
+   "total": 1068,
+   "bytes": 141360,
+   "encaixes": [
+    "boca",
+    "cano",
+    "coronha",
+    "mao_direita",
+    "mao_esquerda",
+    "mira",
+    "pente",
+    "trilho_baixo",
+    "trilho_lateral"
+   ]
+  },
+  "alto": {
+   "corpo": 1624,
+   "pente_padrao": 56,
+   "coronha_padrao": 112,
+   "cano_padrao": 220,
+   "total": 2012,
+   "bytes": 432332,
+   "encaixes": [
+    "boca",
+    "cano",
+    "coronha",
+    "mao_direita",
+    "mao_esquerda",
+    "mira",
+    "pente",
+    "trilho_baixo",
+    "trilho_lateral"
+   ]
+  }
+ }
+}

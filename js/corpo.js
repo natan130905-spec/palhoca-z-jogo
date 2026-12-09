@@ -203,11 +203,14 @@ export class Corpo {
     this.hemi.intensity = G.hemi.intensity * (this.real ? 1.9 : 1.0);
     this.lanterna.intensity = P?.light ? 0.9 : 0; // Médio/Alto: o mundo ainda tem luz do ambiente (PBR)
     // nariz: embaixo no centro, tamanho fixo em ângulo (em pé fica menor na tela)
-    const a = cam.aspect, escN = 2 * D * TAN_REF * Math.min(1, Math.max(0.62, a / 1.3));
+    // armas-v2.1: mirando, o zoom da câmera (fov menor) não pode aumentar o nariz/ombros (eles não estão "na lente"): tamanho em fração da tela fixo
+    const F = P?.fogo, kz = F && F.zoomAtual > 1 && F.fovBase ? tanV / Math.tan(F.fovBase / 2 * DEG) : 1;
+    const a = cam.aspect, escN = 2 * D * TAN_REF * Math.min(1, Math.max(0.62, a / 1.3)) * kz;
     this.u.narizPos.value.set(0, -D * tanV, -D, escN);
     // ombros: nos cantos de baixo; em pé (tela estreita) menores
-    const escO = 2 * D * TAN_REF * 1.3 * Math.min(1.1, Math.max(0.5, a / 2.0));
+    const escO = 2 * D * TAN_REF * 1.3 * Math.min(1.1, Math.max(0.5, a / 2.0)) * kz;
     this.u.canto.value.set(D * tanH, -D * tanV, -D); this.u.escOmb.value = escO;
+    { const kf = G.visao?.fatorCorpo?.() ?? 1; this.u.narizPos.value.w *= kf; this.u.escOmb.value *= kf; } // escala-v1: com o campo de visão novo (90°) o nariz/ombros ficam do mesmo tamanho na tela de antes (100°)
     const B = P?.bobMul ?? 1, hs = Math.min(1, P?.hsS || 0), run = Math.min(1, Math.max(0, (P?.hsS || 0) - 1) / 0.7), ph = P?.bob || 0;
     const resp = Math.sin(P?.breathT || 0) * (0.006 + 0.01 * (1 - (P?.stam ?? 100) / 100));  // respiração: ombros sobem e descem
     const comum = Math.sin(ph * 2) * (0.008 + 0.01 * run) * hs * B + resp;

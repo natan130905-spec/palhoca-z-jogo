@@ -1,4 +1,5 @@
 // Jogador em primeira pessoa: controlador cinemático do Rapier, armas e dinamite.
+import { poseGolpe } from './golpe.js';
 import * as THREE from 'three';
 
 export const WEAPONS = [
@@ -10,6 +11,9 @@ export const WEAPONS = [
 const _v = new THREE.Vector3(), _f = new THREE.Vector3(), _p = new THREE.Vector3(), _q = new THREE.Quaternion();
 const _r = new THREE.Vector3(), _d = new THREE.Vector3(), _g = new THREE.Vector3(), UPV = new THREE.Vector3(0, 1, 0);
 const CONE = [[0, -0.28], [0.26, 0], [-0.26, 0], [0.22, -0.3], [-0.22, -0.3], [0, -0.6]]; // golpe largo: [giro para o lado, para baixo] em rad
+// escala-v1: velocidades e passos em medida de gente (antes andar 3,8 m/s com passo de 1,31 m: "anda como gigante").
+// Andar 1,8 m/s a 2,4 passos/s = 0,75 m por passo; correr 6,0 m/s a 3,3 passos/s (antes 6,8 no código, 6,73 medido em regime). Joystick pela metade: metade da velocidade e passos mais curtos.
+export const ANDAR = 1.8, CORRER = 6.0, PASSOS_ANDAR = 2.4, PASSOS_CORRER = 3.3;
 
 // modelos da arma na mão (as mãos de caixa saíram: os braços de maos.js seguram as armas)
 export function viewModels() {
@@ -62,9 +66,20 @@ export class Player {
   // semAnim: reinício (sem guardar/sacar). Com os braços (maos.js) o modelo mostrado troca no meio da animação; a arma do jogo troca na hora.
   setWeapon(i, semAnim) {
     const de = this.w; this.w = i;
+    // armas-v2: índice 2 = arma de fogo; qual delas (uid do item) fica em this.fogo. Sem uma válida, pega a primeira da mochila.
+    if (i === 2 && this.fogo && !this.fogo.entrada()) { const u = this.game.invUI?.primeiraArmaFogo?.(); if (u) this.fogo.equipar(u); }
+    if (i !== 2 && this.fogo) this.fogo.soltarZoom(this.camera);
     if (this.maos) { if (semAnim) this.maos.imediato(i); else if (i !== de) this.maos.trocar(i); }
     else this.vm.forEach((m, k) => m.visible = k === i);
     this.game.hudWeapon();
+  }
+
+  // armas-v2: equipa a arma de fogo do item (uid). Trocar entre duas armas de fogo também guarda uma e saca a outra.
+  equiparArma(uid, semAnim) {
+    if (!this.fogo) return;
+    const muda = uid !== this.fogo.uid; this.fogo.equipar(uid);
+    if (this.w !== 2) this.setWeapon(2, semAnim);
+    else { if (muda && this.maos && !semAnim) { this.maos.trocar(2); this.fogo.trocando = true; } this.game.hudWeapon(); }
   }
 
   hurt(dmg, from) {
@@ -81,14 +96,15 @@ export class Player {
     if (this.tYaw === undefined) { this.tYaw = this.yaw; this.tPitch = this.pitch; }
     if (Math.abs(this.tYaw - this.yaw) > 1.5) this.tYaw = this.yaw; // teleporte / reinício
     const lk = inp.takeLook(dt);
-    this.tYaw -= lk.dx; this.tPitch -= lk.dy;
+    const zm = this.fogo && this.w === 2 ? this.fogo.zoomAtual : 1; // mirando com zoom: o olhar fica mais fino na mesma proporção
+    this.tYaw -= lk.dx / zm; this.tPitch -= lk.dy / zm;
     this.tPitch = Math.max(-1.5, Math.min(1.5, this.tPitch));
     // suavização leve, menos de 1 quadro de atraso (antes k = 22: 45 ms de constante, mira 46–58 ms atrás do dedo):
     // toque 16 ms (o toque chega a 120–180 Hz, fora do ritmo da tela); mouse 8 ms (só tira o serrilhado de mouse 125 Hz)
     { const kl = 1 - Math.exp(-dt * (lk.touch ? 60 : 120)); this.yaw += (this.tYaw - this.yaw) * kl; this.pitch += (this.tPitch - this.pitch) * kl; }
     if (inp.use) { inp.use = false; this._use(); }
     // trocar arma / luz
-    if (inp.next) { inp.next = false; for (let k = 1; k <= WEAPONS.length; k++) { const n = (this.w + k) % WEAPONS.length; if (this.game.hasWeapon(n)) { this.setWeapon(n); break; } } } // só armas que estão no inventário
+    if (inp.next) { inp.next = false; this._proxima(); } // só armas que estão no inventário (armas-v2: cada arma de fogo é uma parada)
     if (inp.pick >= 0) { if (this.game.hasWeapon(inp.pick)) this.setWeapon(inp.pick); inp.pick = -1; }
     if (inp.light) { inp.light = false; this.light = !this.light; }
     this.flashlight.intensity = this.light ? 40 : 0;
@@ -96,7 +112,7 @@ export class Player {
     // intenção de movimento (aplicada nos passos fixos de física, em step())
     let mx = inp.move.x, mz = inp.move.y; const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
     const moving = ml > 0.1;
-    this.mx = mx; this.mz = mz; this.moving = moving;
+    this.mx = mx; this.mz = mz; this.moving = moving; this.ml = Math.min(1, ml); // escala-v1: quanto o joystick está empurrado (cadência dos passos)
     // correr + atacar (pedido do responsável, cidade parte 2): quem já está correndo continua até o fôlego acabar (> 0); o golpe não
     // derruba o correr (ver late(): o custo do golpe correndo não leva o fôlego abaixo de 2)
     this.running = inp.run && moving && (this.stam > 1 || (this.running && this.stam > 0));
@@ -112,12 +128,12 @@ export class Player {
   // ---- passo fixo (1/60 s), chamado logo antes de cada rw.step(): move o controlador do Rapier
   step(h) {
     const inp = this.input, { R } = this;
-    const speed = (this.running ? 6.8 : 3.8) * (this.world.nat ? this.world.nat.fatorAndar(this.pos.x, this.pos.z) : 1), mx = this.mx || 0, mz = this.mz || 0; // vegetação: água rasa do riacho = 55%
+    const speed = (this.running ? CORRER : ANDAR) * (this.world.nat ? this.world.nat.fatorAndar(this.pos.x, this.pos.z) : 1), mx = this.mx || 0, mz = this.mz || 0; // vegetação: água rasa do riacho = 55%
     const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
     // mz positivo = para frente (direção -z da câmera)
     let tvx = (mx * cy - mz * sy) * speed, tvz = (-mx * sy - mz * cy) * speed;
     if (this.hold) { tvx = tvz = 0; this.hvx = this.hvz = 0; }
-    // rampa curta: 0 → 3,8 m/s em ~0,12 s; freio em ~0,08 s (tira o "tranco" de 1 quadro)
+    // rampa curta: 0 → andar em ~0,06 s, correr em ~0,19 s; freio em ~0,04–0,12 s (tira o "tranco" de 1 quadro)
     const dvx = tvx - (this.hvx || 0), dvz = tvz - (this.hvz || 0), dl = Math.hypot(dvx, dvz);
     const acc = (Math.hypot(tvx, tvz) >= Math.hypot(this.hvx || 0, this.hvz || 0) ? 32 : 48) * h;
     if (dl <= acc) { this.hvx = tvx; this.hvz = tvz; } else { this.hvx = (this.hvx || 0) + dvx / dl * acc; this.hvz = (this.hvz || 0) + dvz / dl * acc; }
@@ -139,12 +155,25 @@ export class Player {
     const t = this.body.translation();
     const np = { x: t.x + mv.x, y: t.y + mv.y, z: t.z + mv.z };
     if (np.y < 0.86) { np.y = 0.86; if (this.vy < 0) this.vy = -1; this.grounded = true; }
+    // escala-v1: piso desenhado sem colisão (casas 0,106 m, praça 0,16, deque 0,30 — piso.js): os pés ficam nele, não 10–16 cm abaixo.
+    // Sobe no máximo 3,5 cm por passo de física (10 cm em 3 passos = 50 ms), como um degrau, sem tranco na câmera.
+    { const pv = this.game.piso ? this.game.piso.y(np.x, np.z) : 0;
+      if (pv > 0 && np.y < 0.86 + pv && np.y > 0.86 + pv - 0.45) { np.y = Math.min(0.86 + pv, Math.max(np.y, t.y) + 0.035); if (this.vy < 0) this.vy = -1; this.grounded = true; } }
     if (!Number.isFinite(np.x + np.y + np.z)) { np.x = this._okPos ? this._okPos.x : 0; np.y = this._okPos ? this._okPos.y : 0.9; np.z = this._okPos ? this._okPos.z : 0; }
     else (this._okPos || (this._okPos = { x: 0, y: 0, z: 0 })).x = np.x, this._okPos.y = np.y, this._okPos.z = np.z;
     this.body.setNextKinematicTranslation(np);
     this.pos.set(np.x, np.y - 0.83, np.z);
     // estados para a interpolação da câmera: onde o corpo está (fim do passo anterior; já inclui teleportes) e onde estará
     this._prev.set(t.x, t.y, t.z); this._cur.set(np.x, np.y, np.z);
+  }
+
+  // Q / roda do mouse: Taco → Marreta → cada arma de fogo da mochila (na ordem da grade) → Taco
+  _proxima() {
+    const lista = []; if (this.game.hasWeapon(0)) lista.push([0]); if (this.game.hasWeapon(1)) lista.push([1]);
+    for (const u of this.game.invUI?.armasFogo?.() || []) lista.push([2, u]);
+    if (!lista.length) return;
+    const k = lista.findIndex(o => o[0] === this.w && (o[0] !== 2 || o[1] === this.fogo?.uid)), n = lista[(k + 1) % lista.length];
+    if (n[0] === 2) this.equiparArma(n[1]); else this.setWeapon(n[0]);
   }
 
   // ---- por quadro, DEPOIS dos passos: câmera interpolada (alfa = fração do próximo passo já decorrida), ataque, viewmodel
@@ -158,9 +187,11 @@ export class Player {
     const hs = moving && this.grounded ? (this.running ? 1.7 : 1) : 0;
     this.hsS = (this.hsS || 0) + (hs - (this.hsS || 0)) * Math.min(1, dt * 7); // balanço entra e sai aos poucos
     const hsS = this.hsS;
-    const prevB = Math.sin(this.bob);
-    this.bob += dt * hsS * 9;
-    if (prevB > 0 && Math.sin(this.bob) <= 0 && hs) this.audio.step(this.running);
+    // escala-v1: o balanço avança π por passo (sobe-desce da câmera = sin(2·bob), um por pé); cadência de andar → correr pela mistura `run`.
+    // Som de passo em CADA pé, no ponto mais baixo do balanço (antes: 1 som a cada 2 passos, com o balanço a 2,9 passos/s andando).
+    const runC = Math.min(1, Math.max(0, hsS - 1) / 0.7), cad = Math.min(1, hsS) * PASSOS_ANDAR * (0.6 + 0.4 * (this.ml ?? 1)) + runC * (PASSOS_CORRER - PASSOS_ANDAR);
+    const pb = this.bob; this.bob += dt * cad * Math.PI;
+    if (hs && Math.floor((this.bob - 0.75 * Math.PI) / Math.PI) > Math.floor((pb - 0.75 * Math.PI) / Math.PI)) this.audio.step(this.running);
     const cam = this.camera;
     this.breathT = (this.breathT || 0) + dt * (1.4 + (1 - this.stam / 100) * 2.2);
     const tired = 1 - this.stam / 100, br = Math.sin(this.breathT), bB = 0.4 + 0.6 * B;
@@ -176,10 +207,13 @@ export class Player {
     this.game.applyShake(cam, dt);
     this.audio.listener = { x: cam.position.x, y: cam.position.y, z: cam.position.z };
 
+    // armas-v2: arma de fogo (tiro, mira, recarga) em armas_jogo.js; zoom da mira por último na câmera
+    if (this.fogo) { if (this.w === 2) { this.fogo.late(dt, inp, cam); this.fogo.zoom(cam, this.fogo.status()); } else { this.fogo.soltarZoom(cam); inp.aim = false; inp.reload = false; inp.tipoMun = false; } }
     // ataque
     this.cd -= dt;
     const W = WEAPONS[this.w];
-    if (inp.attack && this.cd <= 0 && !this.dead) {
+    if (this.w === 2 && this.fogo) { /* tiro tratado acima */ }
+    else if (inp.attack && this.cd <= 0 && !this.dead) {
       if (!W.melee && this.ammo <= 0) { this.audio.empty(); this.cd = 0.35; this.game.toast('Sem munição: troque de arma'); }
       else if (this.stam >= W.stam * 0.5 || this.running) {
         // correndo: o golpe sai mesmo com pouco fôlego e não tira o fôlego abaixo de 2 (o correr não desliga ao atacar)
@@ -192,7 +226,7 @@ export class Player {
     if (this.swingT >= 0) {
       this.swingT += dt;
       if (!this.hitDone && this.swingT >= W.hitAt) { this.hitDone = true; this._hit(W); }
-      if (this.swingT > 0.05) this.vm[2].userData.flash.visible = false;
+      if (this.swingT > 0.05 && !this.fogo) this.vm[2].userData.flash.visible = false;
       if (this.swingT > W.cd) this.swingT = -1;
     }
     if (inp.bomb) { inp.bomb = false; this._throw(); }
@@ -328,11 +362,12 @@ export class Player {
     const kx = Math.min(1, Math.max(0.5, this.camera.aspect / 1.9)), run = Math.min(1, Math.max(0, (this.hsS || 0) - 1) / 0.7);
     // V3.1: armas (e as mãos que as seguram) mais perto da câmera e um pouco mais altas: o detalhe das mãos aparece no celular,
     // acima da barra rápida e à esquerda dos botões (Redmi 873×393 deitado), sem cobrir a mira
-    if (W.name === 'Pistola') { m.position.set(0.1 * kx + bobX + ox, -0.098 - bobY + oy - 0.03 * run, -0.355 + oz); m.rotation.set(rx + 0.04 - 0.25 * run, 0.05 + ry, rz - 0.1 * run, 'XYZ'); }
-    else if (W.name === 'Marreta') { m.position.set(-0.035 * kx + bobX + ox, -0.19 - bobY + oy - 0.03 * run, -0.47 + oz); m.rotation.set(0.35 + rx, 0.2 + ry, -1.05 + rz - 0.1 * run, 'XYZ'); }
-    else { m.position.set(0.16 * kx + bobX + ox, -0.1 - bobY + oy - 0.03 * run, -0.355 + oz); m.rotation.set(0.12 + rx, 0.15 + ry, -0.42 + rz - 0.15 * run, 'XYZ'); }
-    M.posArma(m);
-    this.vm.forEach((v, k) => v.visible = k === iv && M.baixa < 0.97);
+    if (iv === 2 && this.fogo) this.fogo.pose(m, this, bobX, bobY, run, kx, M);
+    else if (W.name === 'Pistola') { m.position.set(0.1 * kx + bobX + ox, -0.098 - bobY + oy - 0.03 * run, -0.355 + oz); m.rotation.set(rx + 0.04 - 0.25 * run, 0.05 + ry, rz - 0.1 * run, 'XYZ'); }
+    else if (W.melee) poseGolpe(m, iv, this.swingT >= 0 && iv === this.w ? this.swingT : -1, { kx, bobX, bobY, run, resp: Math.sin(this.breathT || 0) * 0.003 }); // armas-v2.1: golpe por quadros-chave (golpe.js)
+    if (!(iv === 2 && this.fogo)) M.posArma(m); // armas de fogo: guardar/sacar dentro de ArmaFogo.pose (armas-v2.1)
+    this.vm.forEach((v, k) => v.visible = k === iv && M.baixa < 0.97 && !(k === 2 && this.fogo && this.fogo.escondeVm));
     M.atualizar(this, m, iv, this.game.visao);
+    if (iv === 2 && this.fogo && this.fogo._lun) M.mesh.visible = false; // luneta cobrindo a tela: sem braços
   }
 }

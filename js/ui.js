@@ -8,6 +8,7 @@ export class Input {
   constructor(canvas, mobile) {
     this.move = { x: 0, y: 0 }; this.lookDX = 0; this.lookDY = 0;
     this.attack = false; this.jump = false; this.run = false; this.next = false; this.pick = -1; this.hot = -1; this.bomb = false; this.light = false; this.use = false;
+    this.aim = false; this.reload = false; this.tipoMun = false; // armas-v2: mirar (botão direito / MIRA), recarregar (R / REC), tipo de munição (X)
     this.keys = {}; this.mobile = mobile; this.enabled = false; this.sensMul = 1; this._touchLook = mobile;
     this.locked = false;
     if (mobile) this._touch();
@@ -37,6 +38,8 @@ export class Input {
       if (e.code === 'KeyG') this.bomb = true;
       if (e.code === 'KeyF') this.light = true;
       if (e.code === 'KeyE') this.use = true;
+      if (e.code === 'KeyR') this.reload = true;
+      if (e.code === 'KeyX') this.tipoMun = true;
       this._keys();
     });
     addEventListener('keyup', (e) => { this.keys[e.code] = false; this._keys(); });
@@ -44,8 +47,9 @@ export class Input {
       if (!this.enabled || this.mobile) return;
       if (!this.locked) { try { const r = canvas.requestPointerLock?.(); r?.catch?.(() => {}); } catch (err) {} }
       if (e.button === 0) this.attack = true;
+      if (e.button === 2) this.aim = true;
     });
-    addEventListener('mouseup', (e) => { if (e.button === 0 && !this.mobile) this.attack = false; });
+    addEventListener('mouseup', (e) => { if (this.mobile) return; if (e.button === 0) this.attack = false; if (e.button === 2) this.aim = false; });
     addEventListener('mousemove', (e) => {
       if (!this.enabled || this.mobile) return;
       if (this.locked || e.buttons & 2) { this._touchLook = false; this.lookDX += e.movementX * this.sens; this.lookDY += e.movementY * this.sens; }
@@ -114,6 +118,9 @@ export class Input {
     };
     btn('bAtk', () => this.attack = true, () => this.attack = false);
     btn('bJump', () => this.jump = true);
+    // armas-v2: MIRA liga/desliga (segurar a mira com o polegar atrapalha o olhar); REC recarrega
+    btn('bMira', () => { this.aim = !this.aim; $('bMira').classList.toggle('on', this.aim); });
+    btn('bRec', () => this.reload = true);
     // HUD v2: a pílula de ação (#pickHint) é o botão de USAR. Toque curto = usar; se o dedo arrastar (> 12 px), vira mira
     // (não rouba o olhar de quem começa a arrastar em cima dela).
     { const el = $('pickHint'); let pid = null, px = 0, py = 0, moved = false;
@@ -173,10 +180,10 @@ export class HUD {
     const U = this.game?.invUI, P = this.game?.player; if (!U || !P || !U.atalhos) return;
     const ents = U.atalhos.map((a, i) => U.hotEntry(i));
     const qn = (e) => e ? (ITEMS[e.id].stack > 1 ? U.inv.count(e.id) : 1) : 0;
-    const key = ents.map((e, i) => e ? e.id + ':' + qn(e) : U.atalhos[i] ? 'x' + (U.atalhos[i].id || '') : '-').join() + '|' + P.w;
+    const key = ents.map((e, i) => e ? e.id + ':' + qn(e) : U.atalhos[i] ? 'x' + (U.atalhos[i].id || '') : '-').join() + '|' + P.w + '|' + (P.fogo?.uid || '');
     if (key === this.hotKey && !force) return; this.hotKey = key;
     [...$('hotbar').children].forEach((b, i) => { const s = ents[i], d = s && ITEMS[s.id], q = qn(s);
-      b.classList.toggle('sel', !!(d && d.weapon !== undefined && d.weapon === P.w));
+      b.classList.toggle('sel', !!(d && d.weapon !== undefined && d.weapon === P.w && (d.weapon !== 2 || !P.fogo || P.fogo.uid === s.uid)));
       b.innerHTML = `<span class="n">${i + 1}</span>` + (s ? `${itemIcon(s.id)}${q > 1 ? `<span class="q">${q}</span>` : ''}<span class="c" style="background:${CATS[d.cat].color}"></span>` : '');
       b.setAttribute('aria-label', s ? `${i + 1}: ${d.name}${q > 1 ? ' ×' + q : ''}` : `${i + 1}: vazio`); });
   }
@@ -187,8 +194,10 @@ export class HUD {
   }
   hit() { this.cross.classList.add('hit'); clearTimeout(this._ht); this._ht = setTimeout(() => this.cross.classList.remove('hit'), 120); }
   weapon(p, W) {
-    $('wname').textContent = W.name;
-    $('wammo').textContent = W.melee ? '' : `${p.ammo} balas`;
+    const f = p.w === 2 && p.fogo ? p.fogo.info() : null; // armas-v2: arma de fogo equipada (nome, carregadas/capacidade, reserva, tipo)
+    document.body.classList.toggle('fogo', !!f); if (!f) { const bm = $('bMira'); if (bm) bm.classList.remove('on'); }
+    if (f) { $('wname').textContent = f.name; $('wammo').textContent = `${f.n}/${f.cap} · ${f.reserva}${f.tipo !== 'comum' || f.tipoCarregado !== 'comum' ? ' · ' + f.nomeTipo.replace(/^(Munição|Cartucho) /, '') : ''}${f.recarregando ? ' · recarregando' : ''}`; }
+    else { $('wname').textContent = W.name; $('wammo').textContent = W.melee ? '' : `${p.ammo} balas`; }
     const n = p.dyn; $('bombN').textContent = n; $('bBomb').classList.toggle('hide', !(n > 0)); // BOMBA só com dinamite
     this.hotbar();
   }

@@ -25,9 +25,15 @@ import { qualidade, adaptJanela, periodoTela } from './qualidade.js';
 import { AjusteVisual } from './ajuste.js';
 import { DiretorArte } from './diretor.js';
 import { Visao } from './visao.js';
+import { PisoVisual } from './piso.js';
 import { Maos } from './maos.js';
+import { ArmaFogo } from './armas_jogo.js';
+import { IDS_ACESSORIOS } from './acessorios.js';
+import { MapaCelular } from './mapa_celular.js'; // mapa-v1: item Celular (app Mapa)
 
 const $ = (id) => document.getElementById(id);
+// armas-v2: munição de outros calibres nas caixas de madeira: [item, mínimo] (sorteia mínimo..2×mínimo−1)
+const CAIXA_MUNICAO = [['municao_38', 6], ['municao_45', 5], ['cartucho_12', 4], ['municao_556', 8], ['municao_762', 4], ['municao_9mm_pf', 6], ['municao_9mm_exp', 6], ['cartucho_12_balote', 3]];
 const mobile = matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
 if (mobile) document.body.classList.add('mobile');
 $(mobile ? 'helpDesk' : 'helpMob').hidden = true;
@@ -127,6 +133,9 @@ const lerLiga = (k) => { try { return localStorage.getItem(k) !== '0'; } catch (
 $('narizSel').value = lerLiga('pz_nariz') ? '1' : '0'; $('desfSel').value = lerLiga('pz_desfoque') ? '1' : '0';
 $('narizSel').addEventListener('change', () => { const v = $('narizSel').value === '1'; if (G?.visao) G.visao.setNariz(v); else try { localStorage.setItem('pz_nariz', v ? '1' : '0'); } catch (e) {} });
 $('desfSel').addEventListener('change', () => { const v = $('desfSel').value === '1'; if (G?.visao) G.visao.setDesfoque(v); else try { localStorage.setItem('pz_desfoque', v ? '1' : '0'); } catch (e) {} });
+// escala-v1: campo de visão (80/90/100/105, padrão 90); vale na hora, salvo no aparelho (pz_fov)
+try { const v = localStorage.getItem('pz_fov'); $('fovSel').value = ['80', '90', '100', '105'].includes(v) ? v : '90'; } catch (e) { $('fovSel').value = '90'; }
+$('fovSel').addEventListener('change', () => { const v = +$('fovSel').value; if (G?.visao) G.visao.setFov(v); else try { localStorage.setItem('pz_fov', String(v)); } catch (e) {} });
 $('sensSel').addEventListener('change', () => { ctl.sens = +$('sensSel').value; try { localStorage.setItem('pz_sens', String(ctl.sens)); } catch (e) {} applyCtl(); });
 // Diretor de Arte (Etapa 4b): desligado por padrão (decisão do jogador, 2026-12-02); desligado = imagem exatamente o padrão do jogo
 try { $('dirSel').value = localStorage.getItem('pz_diretor') === '1' ? '1' : '0'; } catch (e) {}
@@ -216,23 +225,26 @@ class Game {
     this.roads = buildRoads(this.world, scene, null, Q, this.mats);
     this.zombies = new Zombies({ scene, rw, R: RAPIER, world: this.world, game, Q, audio: this.audio, fx: this.fx });
     this.input = new Input(canvas, mobile);
-    this.input.onLock = (l) => { if (!l && !mobile && this.running && !this.player.dead && !this.diag?.modal && !(this.ajuste?.aberto && !this.ajuste.minimizado) && !this.invUI?.open && !this.hud?.menuOpen && !this.build?.active && !this.build?.recentEsc()) this.pause(); };
+    this.input.onLock = (l) => { if (!l && !mobile && this.running && !this.player.dead && !this.diag?.modal && !(this.ajuste?.aberto && !this.ajuste.minimizado) && !this.invUI?.open && !this.hud?.menuOpen && !this.celular?.aberto && !this.build?.active && !this.build?.recentEsc()) this.pause(); };
     this.hud = new HUD(this.world, window.__pz.mini || img); this.hud.game = this;
     this.player = new Player({ camera: cam, scene, rw, R: RAPIER, world: this.world, zombies: this.zombies, game, input: this.input, audio: this.audio, fx: this.fx, vmScene: this.vmScene });
     this.diag = new Diag(this, window.__pz.landmarks, mobile);
     this.invUI = new InventoryUI(this, mobile);
     this.interact = new Interact(this, mobile);
+    this.celular = new MapaCelular(this, mobile); // mapa-v1
     this.build = new BuildMode(this, mobile);
     this.marcos = new Marcos(this); // marcos 3D de Palhoça (carregam só perto)
     try { this.praca = new Praca(this, window.__pz.praca); } catch (e) { console.error('praça', e); this.praca = null; } // Etapa 6: praça e lojas em volta
+    try { this.piso = new PisoVisual(this.world, this.praca); } catch (e) { console.error('piso', e); this.piso = null; } // escala-v1: pés no piso desenhado (casas/praça)
     if (location.hash === '#diag') this.diag.toggle(true);
     this.ajuste = new AjusteVisual(this, mobile); // Ajuste Visual (Etapa 4b): sem ajustes não muda nada na imagem
     this.visao = new Visao(this, level, mobile); // Personagem V1: campo de visão, desfoque lateral, nariz e ombros (desenhados por último)
     this.mobile = mobile;
     // Personagem V2/V3: braços e mãos (maos.js) na cena da arma; pele = a mesma do nariz; ombros da V1b passam a ser os destes braços
     this.player.maos = new Maos(this, level, this.player.vm); this.vmScene.add(this.player.maos.raiz); this.player.maos.imediato(this.player.w);
+    this.player.fogo = new ArmaFogo(this, this.player, level); // armas-v2: arma de fogo equipada (modelo, tiro, mira, recarga)
     this.visao.corpo.aoMudarPele = (c) => this.player.maos.setPele(c);
-    this.visao.nariz = $('narizSel').value === '1'; this.visao.desfoque = $('desfSel').value === '1'; // menu = estado real (vale mesmo sem localStorage)
+    this.visao.nariz = $('narizSel').value === '1'; this.visao.desfoque = $('desfSel').value === '1'; this.visao.fovH = +$('fovSel').value || 90; this.visao.aplicarFov(); // menu = estado real (vale mesmo sem localStorage); escala-v1: campo de visão
     this.diretor = new DiretorArte(this, this.ajuste); // Diretor de Arte: mede a tela algumas vezes por minuto e ajusta pela memória de realismo
     if (location.hash !== '#captura') this.diretor.ligado = $('dirSel').value === '1'; // escolha feita no menu antes de jogar vale mesmo sem localStorage
     $('dirSel').value = this.diretor.ligado ? '1' : '0'; // menu = estado real (#captura começa desligado sem gravar no aparelho)
@@ -288,7 +300,7 @@ class Game {
     if (this.player.dead || ![0, 1, 2].includes(q)) return false;
     const P = this.player, t = P.body.translation();
     const s = { v: 1, q, savedAt: Date.now(), body: { x: t.x, y: t.y, z: t.z }, pos: { x: P.pos.x, y: P.pos.y, z: P.pos.z },
-      yaw: P.yaw, pitch: P.pitch, hp: P.hp, food: P.food, stam: P.stam, w: P.w, luz: !!P.light, kills: this.zombies.kills };
+      yaw: P.yaw, pitch: P.pitch, hp: P.hp, food: P.food, stam: P.stam, w: P.w, arma: P.fogo ? P.fogo.uid : null, luz: !!P.light, kills: this.zombies.kills };
     try {
       localStorage.setItem(RET_KEY, JSON.stringify(s)); localStorage.setItem('pz_quality', String(q));
       if (localStorage.getItem(RET_KEY) === null) throw new Error('sem armazenamento');
@@ -313,7 +325,8 @@ class Game {
     }
     P.yaw = P.tYaw = num(s.yaw, -1e4, 1e4, P.yaw); P.pitch = P.tPitch = num(s.pitch, -1.6, 1.6, P.pitch);
     P.hp = num(s.hp, 1, 100, P.hp); P.food = num(s.food, 0, 100, P.food); P.stam = num(s.stam, 0, 100, P.stam);
-    if (Number.isInteger(s.w) && s.w !== P.w && this.hasWeapon(s.w)) P.setWeapon(s.w, true);
+    if (s.w === 2 && typeof s.arma === 'string' && P.fogo && this.invUI.armasFogo().includes(s.arma)) P.equiparArma(s.arma, true); // armas-v2: a mesma arma de fogo
+    else if (Number.isInteger(s.w) && s.w !== P.w && this.hasWeapon(s.w)) P.setWeapon(s.w, true);
     P.light = !!s.luz; this.zombies.kills = Math.max(0, s.kills | 0);
     this.hudWeapon();
     this.toast(`Gráficos: ${['Leve', 'Médio', 'Alto'][this.Q.level]} · Dia ${this.clock.day}, ${this.clock.hhmm}`, 3);
@@ -327,7 +340,7 @@ class Game {
     this.renderer.setSize(innerWidth, innerHeight, false);
     this.camera.aspect = this.vmCam.aspect = innerWidth / innerHeight;
     this.camera.updateProjectionMatrix(); this.vmCam.updateProjectionMatrix();
-    this.visao?.aplicarFov(); // campo de visão ~100° na horizontal, vertical pela proporção da tela
+    this.visao?.aplicarFov(); // campo de visão escolhido (padrão 90° na horizontal, escala-v1), vertical pela proporção da tela
   }
 
   // ------------------------------------------------- eventos usados pelos módulos
@@ -354,7 +367,9 @@ class Game {
     // o saque agora vai para o inventário (o que não couber cai no chão)
     if (r < 0.34) this.invUI.loot(p, Math.random() < 0.7 ? 'lata_feijao' : 'agua', 1);
     else if (r < 0.54) this.invUI.loot(p, 'bandagem', 1);
-    else if (r < 0.84) this.invUI.loot(p, 'municao_9mm', 6 + ((Math.random() * 7) | 0));
+    else if (r < 0.72) this.invUI.loot(p, 'municao_9mm', 6 + ((Math.random() * 7) | 0));
+    else if (r < 0.84) { const m = CAIXA_MUNICAO[(Math.random() * CAIXA_MUNICAO.length) | 0]; this.invUI.loot(p, m[0], m[1] + ((Math.random() * m[1]) | 0)); } // armas-v2: outros calibres
+    else if (r < 0.87) this.invUI.loot(p, IDS_ACESSORIOS[(Math.random() * IDS_ACESSORIOS.length) | 0], 1); // armas-v2: acessório (raro)
     else this.invUI.loot(p, 'dinamite', 1);
     this.hudWeapon();
   }
@@ -448,7 +463,7 @@ class Game {
     this.world.tablesTick(mobile ? 0.6 : 1.0); // mesas restantes, aos poucos
     this.world.interiores.tick(this.player.pos.x, this.player.pos.z, real * 1000); // Etapa 5: plantas perto (fatia ≤ 1,5 ms)
     this.player.hold = !this.world.ready;
-    if (this.invUI.open || this.hud.menuOpen) this.invUI._block(); if (this.diag.modal) this.diag._block();
+    if (this.invUI.open || this.hud.menuOpen) this.invUI._block(); if (this.diag.modal) this.diag._block(); this.celular.antesDoJogador(); // mapa-v1: celular aberto = sem ataque/mira/pulo/corrida
     this.build.update(real); // modo de construção: consome USAR/clique antes do jogador // telas abertas: bloqueia antes do movimento
     if (this.player.hold) { this.holdT = (this.holdT || 0) + real; if (this.holdT > 0.15) this.toast('Preparando área…', 0.3); } else this.holdT = 0;
     let tS = T(); pf.stream = (pf.stream || 0) * 0.95 + (tS - t0) * 0.05; t0 = tS;
@@ -473,6 +488,7 @@ class Game {
     this.world.updateVisibility(this.camera, this.scene.fog.far + 10);
     { const cp = this.camera.position, vd = this.scene.fog.far + 60; for (const m of this.roads.meshes) { const bs = m.geometry.boundingSphere; m.visible = Math.hypot(bs.center.x - cp.x, bs.center.z - cp.z) - bs.radius < vd; } }
     this.hud.update(dt, this.player, this, this.zombies, real);
+    this.celular.update(real); // mapa-v1
     this.diag.update(real);
     this.invUI.update(dt, this.time);
     this.interact.update(dt);

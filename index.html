@@ -137,6 +137,30 @@ body.mobile #touch { display: block; }
 #bRun { width: 56px; height: 56px; right: calc(var(--sr) + 106px); bottom: calc(var(--sb) + 88px); }
 #bBomb { width: 52px; height: 52px; right: calc(var(--sr) + 22px); bottom: calc(var(--sb) + 124px); }
 #bLight { width: 48px; height: 48px; right: calc(var(--sr) + 184px); bottom: calc(var(--sb) + 146px); }
+/* armas-v2: MIRA e REC só com arma de fogo na mão (à esquerda do arco do polegar, acima da barra rápida) */
+.tb.fg { display: none; } body.fogo .tb.fg { display: grid; } body.building .tb.fg { display: none !important; }
+#bMira { width: 56px; height: 56px; right: calc(var(--sr) + 176px); bottom: calc(var(--sb) + 30px); }
+#bRec { width: 46px; height: 46px; right: calc(var(--sr) + 172px); bottom: calc(var(--sb) + 96px); }
+/* mira: ponto vermelho/holo e luneta (CSS por cima da imagem); a cruz some mirando */
+body.mirando #cross { opacity: 0; }
+#ponto { position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: #ff3a2a; box-shadow: 0 0 6px 1px rgba(255,58,42,.85); display: none; pointer-events: none; z-index: 1; }
+body.mirando[data-retic="mira_ponto"] #ponto { display: block; }
+body.mirando[data-retic="mira_holo"] #ponto { display: block; width: 22px; height: 22px; margin: -11px 0 0 -11px; background: radial-gradient(circle, #ff4a3a 0 2px, transparent 2.5px 8px, rgba(255,74,58,.9) 8.5px 10px, transparent 10.5px); box-shadow: none; }
+#luneta { position: fixed; inset: 0; display: none; pointer-events: none; z-index: 1; }
+#luneta i { position: absolute; left: 50%; top: 50%; width: 92vmin; height: 92vmin; margin: -46vmin 0 0 -46vmin; border-radius: 50%; box-shadow: 0 0 0 200vmax #050505, inset 0 0 6vmin 2vmin rgba(0,0,0,.85);
+  background: linear-gradient(#111, #111) center/1.5px 100% no-repeat, linear-gradient(#111, #111) center/100% 1.5px no-repeat; }
+body.luneta #luneta { display: block; animation: lunIn .14s ease-out; } @keyframes lunIn { from { opacity: 0; } } body.luneta #cross { opacity: 0; }
+/* ficha da arma (inventário): encaixes e munição */
+#invArma { display: grid; gap: 3px; font-size: 13px; color: #d8d2bf; }
+#invArma .ast { color: #b9b39f; } #invArma .ast b { color: #ffe28a; }
+#invArma .slts { display: grid; gap: 2px; }
+#invArma .slt { display: grid; grid-template-columns: 84px 1fr auto; gap: 6px; align-items: center; min-height: 30px; }
+#invArma .slt span { color: var(--muted); } #invArma .slt em { font-style: normal; color: #6f6a5c; } #invArma .slt b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#invArma button { font: inherit; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #ffb49c; background: rgba(20,18,14,.8); border: 0; border-radius: 4px; box-shadow: inset 0 0 0 1.2px var(--fer); min-height: 30px; padding: 0 8px; cursor: pointer; }
+#invArma button.tipo { color: #ffe28a; box-shadow: inset 0 0 0 1.2px var(--amb); justify-self: start; }
+#invPanel.chest #invArma { display: none; }
+.it .mn { position: absolute; left: 3px; bottom: 1px; font-size: 11px; font-weight: 600; color: #ffe28a; text-shadow: 0 1px 2px #000; pointer-events: none; }
+.it.cat-acessorio { --tc: rgba(180,140,224,.85); --tb: rgba(180,140,224,.18); }
 body.mobile #weapon { bottom: calc(var(--sb) + 56px); }
 
 /* menus */
@@ -384,6 +408,7 @@ body.invopen #touch, body.invopen .hud { display: none !important; } /* com o in
     <button type="button" id="mClose"><i data-ic="x"></i>Fechar menu</button>
   </div>
   <div id="cross"></div>
+  <div id="ponto"></div>
   <div id="msg"></div>
   <div id="feed"></div>
   <div id="vig"></div>
@@ -413,6 +438,7 @@ body.invopen #touch, body.invopen .hud { display: none !important; } /* com o in
   <div id="attrib">© colaboradores do OpenStreetMap · Overture Maps Foundation · Google Open Buildings (CC BY 4.0) · Microsoft (ODbL) · Copernicus Sentinel-2</div>
 </div>
 
+<div id="luneta"><i></i></div><!-- armas-v2: fora do .hud (z 1, abaixo dos controles de toque z 2 e do HUD z 3): os botões continuam visíveis na luneta -->
 <div id="touch">
   <div id="stickZone"></div>
   <div id="lookZone"></div>
@@ -423,6 +449,8 @@ body.invopen #touch, body.invopen .hud { display: none !important; } /* com o in
   <div class="tb" id="bRun" aria-label="Correr"><i class="bi" data-ic="run"></i></div>
   <div class="tb hide" id="bBomb" aria-label="Jogar dinamite"><i class="bi" data-ic="dyn"></i><small id="bombN">0</small></div>
   <div class="tb hide" id="bLight" aria-label="Lanterna"><i class="bi" data-ic="light"></i></div>
+  <div class="tb fg" id="bMira" aria-label="Mirar"><i class="bi" data-ic="mira"></i></div>
+  <div class="tb fg" id="bRec" aria-label="Recarregar"><i class="bi" data-ic="rec"></i></div>
   <div class="tb bld" id="bBuildOk" aria-label="Construir aqui"><i class="bi" data-ic="check"></i><span>OK</span></div>
   <div class="tb bld" id="bBuildRot" aria-label="Girar"><i class="bi" data-ic="rotate"></i><span>GIRAR</span></div>
   <div class="tb bld" id="bBuildX" aria-label="Cancelar"><i class="bi" data-ic="x"></i><span>SAIR</span></div>
@@ -465,6 +493,14 @@ body.invopen #touch, body.invopen .hud { display: none !important; } /* com o in
           <option value="1">normal</option>
           <option value="0.5">reduzido</option>
           <option value="0">desligado</option>
+        </select>
+      </label>
+      <label class="q" for="fovSel" title="Quanto do mundo cabe na tela (graus na horizontal). Menor = coisas maiores e mais perto">Campo de visão
+        <select id="fovSel">
+          <option value="80">80°</option>
+          <option value="90" selected>90° (padrão)</option>
+          <option value="100">100°</option>
+          <option value="105">105°</option>
         </select>
       </label>
       <label class="q" for="narizSel" title="Ponta do nariz embaçada embaixo, no centro da tela">Nariz
@@ -525,13 +561,14 @@ body.invopen #touch, body.invopen .hud { display: none !important; } /* com o in
       <button type="button" id="invClose" aria-label="Fechar"><i data-ic="x"></i>Fechar</button>
     </div>
     <div class="invBody" id="paneInv" role="tabpanel">
-      <section class="pnl" id="invInfo" aria-live="polite"><div class="fpic" id="invPic"></div><div id="invName">Toque num item</div><div class="fcat" id="invCat"></div><div id="invDesc">Toque: ver o item. Segure: mover, girar, usar ou descartar.</div><div id="invMeta"></div><div class="fdur" id="invDur" hidden></div></section>
+      <section class="pnl" id="invInfo" aria-live="polite"><div class="fpic" id="invPic"></div><div id="invName">Toque num item</div><div class="fcat" id="invCat"></div><div id="invDesc">Toque: ver o item. Segure: mover, girar, usar ou descartar.</div><div id="invMeta"></div><div class="fdur" id="invDur" hidden></div><div id="invArma" hidden></div></section>
       <section class="pnl mil" id="invCol"><div class="headLbl" id="headBag"><b>Mochila</b><em id="invUsed"></em></div><div class="gridLbl"><span id="invLbl">Mochila</span><em id="invCount"></em></div><div class="ggrid" id="invGrid" data-c="inv" style="--cols:8"></div><div class="hotRow"><span class="hk">Atalhos</span><div id="hotGrid"></div></div></section>
       <section class="pnl aco" id="chestWrap" hidden><div class="headLbl aco" id="headChest"><b id="chestLbl">Baú</b><em id="chestUsed"></em></div><div class="ggrid" id="chestGrid" data-c="chest" style="--cols:10"></div></section>
       <section id="invActs">
         <div class="actTip" id="actTip">Segure um item para mover, girar, usar ou descartar.</div>
         <button type="button" id="aRot" class="amb" hidden>Girar</button>
         <button type="button" id="invUse" class="pri" hidden>Usar</button>
+        <button type="button" id="aEnc" class="pri" hidden>Encaixar</button>
         <button type="button" id="aHot" hidden>Atalho</button>
         <button type="button" id="invDrop1" class="half warn" hidden>Descartar 1</button>
         <button type="button" id="invDropAll" class="half warn" hidden>Descartar</button>

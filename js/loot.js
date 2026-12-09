@@ -2,6 +2,8 @@
 // Determinístico: semente fixa por mesa (id estável = prédio×8 + n). Itens só existem perto do jogador
 // (criados a ≤ 30 m, retirados a > 45 m) e nunca vão para o save; o save guarda só o que já foi coletado.
 import { ITEMS } from './items.js';
+import { ARMAS, CALIBRES } from './armas_dados.js';
+import { IDS_ACESSORIOS } from './acessorios.js';
 
 export const LOOT_SEED = 0x5a17c0de;
 // Etapa 3: ferramentas num sorteio separado (semente própria), numa vaga extra: o loot aprovado na v12 não muda
@@ -12,6 +14,44 @@ const NEAR = 30, FAR = 45;
 // não mudam. Mesa de casa (cozinha) e de comércio (mercado/bar); chance por mesa e por fruta.
 export const FRUTA_SEED = 0xf7a7a5, FRUTA_SLOTS = [4, 5];
 export const FRUTAS = { casa: { maca: [0.16, 1, 3], banana: [0.14, 1, 4] }, comercio: { maca: [0.3, 2, 5], banana: [0.3, 2, 6] } };
+
+// armas-v2: armas de fogo, acessórios e munição num sorteio à parte (semente própria) e vagas próprias (6 = arma ou acessório,
+// 7 = munição): lootFor/frutasFor e a referência v13 não mudam. Chance por mesa; armas longas bem raras (~0,2% das mesas de casa).
+export const ARMAS_SEED = 0xa2a5f0e0, ARMAS_SLOTS = [6, 7];
+export const ARMAS_LOOT = {
+  casa: { arma: 0.012, acessorio: 0.02, municao: 0.07 },
+  comercio: { arma: 0.006, acessorio: 0.025, municao: 0.06 },
+  galpao: { arma: 0.015, acessorio: 0.03, municao: 0.1 },
+  publico: { arma: 0.004, acessorio: 0.01, municao: 0.03 },
+};
+// peso de cada arma (curtas comuns; caça/escopeta raras; militares muito raras)
+export const PESO_ARMA = { casa: { pistola_9: 4, pistola_compacta: 3, revolver_38: 3, pistola_45: 2, escopeta_dupla: 1.2, escopeta_bomba: 0.6, fuzil_ferrolho: 0.5, submetralhadora: 0.25, carabina: 0.15, fuzil_precisao: 0.1 },
+  galpao: { revolver_38: 3, pistola_9: 2, escopeta_dupla: 2, escopeta_bomba: 1.5, fuzil_ferrolho: 1.2, pistola_compacta: 1, pistola_45: 1, submetralhadora: 0.3, carabina: 0.2, fuzil_precisao: 0.15 } };
+PESO_ARMA.comercio = PESO_ARMA.casa; PESO_ARMA.publico = PESO_ARMA.casa;
+const PESO_CAL = { '9mm': 5, '38': 3, '45': 2, '12': 2.5, '556': 0.8, '762': 1 }, QTD_CAL = { '9mm': [6, 15], '38': [4, 12], '45': [4, 10], '12': [3, 8], '556': [8, 20], '762': [3, 8] };
+export function armasFor(table, kind) {
+  const env = envOf(kind), C = ARMAS_LOOT[env]; if (!C) return [];
+  const rt = rng(hash(ARMAS_SEED, table.id)), W = table.w / 2 - 0.05, D = table.d / 2 - 0.05, gap = 0.03, out = [];
+  const ocup = lootFor(table, kind).concat(frutasFor(table, kind));
+  const r1 = rt(), r2 = rt(), r3 = rt(), r4 = rt(), r5 = rt(), r6 = rt(), r7 = rt(), r8 = rt(); // sempre 8 sorteios (ordem fixa)
+  const pedidos = [];
+  if (r1 < C.arma) { const e = Object.entries(PESO_ARMA[env]); const [id] = pickW(() => r2, e); const cap = ARMAS[id].capacidade;
+    pedidos.push({ slot: ARMAS_SLOTS[0], id: id === 'pistola_9' ? 'pistola' : id, qty: 1, n: Math.floor(r3 * (cap / 2 + 1)), off: r4 }); }
+  else if (r1 < C.arma + C.acessorio) pedidos.push({ slot: ARMAS_SLOTS[0], id: IDS_ACESSORIOS[Math.floor(r2 * IDS_ACESSORIOS.length)], qty: 1, off: r4 });
+  if (r5 < C.municao) { const [cal] = pickW(() => r6, Object.entries(PESO_CAL)), m = CALIBRES[cal].municao, tipos = Object.keys(m);
+    const tipo = r7 < 0.8 ? 'comum' : tipos[1 + Math.floor((r7 - 0.8) / 0.2 * (tipos.length - 1))] || 'comum', [a, b] = QTD_CAL[cal];
+    pedidos.push({ slot: ARMAS_SLOTS[1], id: m[tipo], qty: a + Math.floor(r8 * (b - a + 1)), off: r3 }); }
+  for (const q of pedidos) {
+    const f = footprint(q.id), cand = CAND(W, D), o0 = Math.floor(q.off * cand.length);
+    for (let c = 0; c < cand.length; c++) {
+      const [u, v] = cand[(c + o0) % cand.length];
+      if (Math.abs(u) + f.fx / 2 > W || Math.abs(v) + f.fz / 2 > D) continue;
+      if ([...ocup, ...out].some(o => { const g = footprint(o.id); return Math.abs(o.u - u) < (g.fx + f.fx) / 2 + gap && Math.abs(o.v - v) < (g.fz + f.fz) / 2 + gap; })) continue;
+      const it = { slot: q.slot, id: q.id, qty: q.qty, u, v, ry: f.rot, arma: true }; if (q.n !== undefined) it.a = { n: q.n }; out.push(it); break;
+    }
+  }
+  return out;
+}
 
 // ambiente de cada tipo de construção do OpenStreetMap
 export function envOf(kind) {
@@ -120,10 +160,11 @@ export class TableLoot {
       const c = W.cells[cz * W.NX + cx]; W._cellTables(c); // garante as mesas do setor (já geradas = sem custo)
       for (const t of c.tables) {
         if (Math.hypot(t.x - px, t.z - pz) > NEAR) continue;
-        for (const it of lootFor(t, W.buildings[t.b].kind).concat(frutasFor(t, W.buildings[t.b].kind))) {
+        const kd = W.buildings[t.b].kind;
+        for (const it of lootFor(t, kd).concat(frutasFor(t, kd), armasFor(t, kd))) {
           const k = this.key(t.id, it.slot); if (this.live.has(k) || this.isTaken(t.id, it.slot)) continue;
           const p = toWorld(t, it);
-          const o = this.items.spawnFixed(it.id, it.qty, p.x, t.top, p.z, p.ry, ITEMS[it.id].stack === 1 ? `L${t.id}_${it.slot}` : undefined, k);
+          const o = this.items.spawnFixed(it.id, it.qty, p.x, t.top, p.z, p.ry, ITEMS[it.id].stack === 1 ? `L${t.id}_${it.slot}` : undefined, k, it.a);
           if (o) this.live.set(k, o);
         }
       }

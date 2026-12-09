@@ -33,7 +33,9 @@ export class Audio {
   swing() { if (!this.ctx) return; this.noise(0.18, 900, 1.5, 0.12, 'bandpass', 0.05, 1.5); }
   hit(p) { if (!this.ctx) return; const v = this.vol(p, 40); if (v < .02) return; this.noise(0.15, 500, 1, 0.6 * v); this.tone(0.12, 140, 60, 0.5 * v); }
   flesh(p) { if (!this.ctx) return; const v = this.vol(p, 40); if (v < .02) return; this.noise(0.22, 700, 2, 0.5 * v, 'lowpass', 0.002, 0.6); this.tone(0.15, 90, 40, 0.5 * v); }
-  shot() { if (!this.ctx) return; this.noise(0.35, 2500, 0.7, 1.1); this.tone(0.2, 160, 40, 0.8); }
+  // k = força do tiro (armas-v2: barulho da arma / 100; silenciador ~0,3 = estalo curto e abafado). Sem k = pistola antiga.
+  shot(k = 1) { if (!this.ctx) return; if (k < 0.45) { this.noise(0.12, 900 + 600 * k, 0.7, 0.35 + 0.5 * k); this.tone(0.06, 220, 90, 0.25); return; }
+    this.noise(0.25 + 0.12 * k, 2500 - 400 * Math.max(0, k - 1), 0.7, Math.min(1.4, 1.1 * k)); this.tone(0.14 + 0.08 * k, 160 - 30 * Math.max(0, k - 1), 40, Math.min(1, 0.8 * k)); }
   empty() { if (!this.ctx) return; this.tone(0.04, 1800, 1500, 0.15, 'square'); }
   crumble(p, k = 1) { if (!this.ctx) return; const v = this.vol(p, 70) * k; if (v < .02) return; this.noise(0.6, 400, 0.8, 0.7 * v, 'lowpass', 0.01, 0.7); }
   collapse(p, k) { if (!this.ctx) return; const v = this.vol(p, 150); if (v < .02) return; this.noise(2.2, 220, 0.6, 1.0 * v * (0.5 + k), 'lowpass', 0.05, 0.5); this.tone(1.5, 50, 25, 0.6 * v); }

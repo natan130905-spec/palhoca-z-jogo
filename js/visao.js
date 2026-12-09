@@ -1,6 +1,7 @@
 // Personagem · V1 — visão em 1ª pessoa ("a tela do celular é o olho do personagem").
-// - Campo de visão: ~100° na horizontal (deitado); o vertical sai da proporção da tela, preso entre 58° e 75°.
-// - Visão periférica: a partir de ~40–54° do centro (ângulo real de cada pixel) a imagem fica embaçada.
+// - Campo de visão: 90° na horizontal (deitado; escala-v1, era 100°), com opção no menu 80/90/100/105 (pz_fov); o vertical sai da
+//   proporção da tela, preso entre 40° e 75° (era 58°: obrigava ≥ 102° nos celulares deitados e 106° nos de 2,4:1).
+// - Visão periférica: a partir de ~35–47° do centro a 90° (rampa proporcional ao campo escolhido; era 40–54° a 100°) a imagem fica embaçada.
 //   Médio/Alto: desfoque de verdade — copia só as 2 faixas laterais da tela (copyTexSubImage2D), gera mipmaps e desenha a faixa
 //   borrada por cima (5 amostras num nível baixo do mipmap) com máscara pelo ângulo. Nenhum passe de tela inteira.
 //   Leve (Redmi Note 11 / Adreno 610): só uma névoa escura e suave nas laterais (2 quads com mistura, sem textura, sem cópia).
@@ -11,15 +12,20 @@ import * as THREE from 'three';
 import { Corpo } from './corpo.js';
 
 const DEG = Math.PI / 180;
-export const FOV_H = 100;             // horizontal desejado (graus, tela deitada)
-export const FOV_V_MIN = 58, FOV_V_MAX = 75;
-export const PERIF_A0 = 40, PERIF_A1 = 54; // rampa da máscara periférica (graus a partir do centro)
+export const FOV_H = 90;              // horizontal padrão (graus, tela deitada). escala-v1: era 100 (o mundo parecia pequeno)
+export const FOV_OPCOES = [80, 90, 100, 105]; // menu "Campo de visão" (pz_fov)
+export const FOV_V_MIN = 40, FOV_V_MAX = 75;  // escala-v1: mínimo era 58 (alargava telas compridas acima do escolhido)
+export const PERIF_A0 = 35, PERIF_A1 = 47; // rampa da máscara periférica a 90° (graus a partir do centro); escala com o campo escolhido
+// antes da escala-v1 (100° H, vertical 58–75°): base para manter o nariz do mesmo tamanho na tela (corpo.js)
+const FOV_H_V0 = 100, FOV_V_MIN_V0 = 58;
 
-// vertical (graus) para uma proporção largura/altura
-export function fovVertical(aspect) {
-  const v = 2 * Math.atan(Math.tan(FOV_H / 2 * DEG) / Math.max(0.1, aspect)) / DEG;
-  return Math.min(FOV_V_MAX, Math.max(FOV_V_MIN, v));
+// vertical (graus) para uma proporção largura/altura e um horizontal desejado
+export function fovVertical(aspect, fovH = FOV_H, vMin = FOV_V_MIN) {
+  const v = 2 * Math.atan(Math.tan(fovH / 2 * DEG) / Math.max(0.1, aspect)) / DEG;
+  return Math.min(FOV_V_MAX, Math.max(vMin, v));
 }
+export const fovVerticalAntigo = (aspect) => fovVertical(aspect, FOV_H_V0, FOV_V_MIN_V0);
+function lerFov() { try { const v = +localStorage.getItem('pz_fov'); return FOV_OPCOES.includes(v) ? v : FOV_H; } catch (e) { return FOV_H; } }
 export const fovHorizontal = (vfov, aspect) => 2 * Math.atan(Math.tan(vfov / 2 * DEG) * aspect) / DEG;
 
 const VERT = /* glsl */`
@@ -67,6 +73,7 @@ function lerOpcao(chave) { try { const v = localStorage.getItem(chave); return v
 export class Visao {
   constructor(game, level, mobile) {
     this.g = game; this.level = level; this.mobile = mobile;
+    this.fovH = lerFov();          // escala-v1: campo de visão horizontal escolhido no menu
     this.nariz = lerOpcao('pz_nariz');
     this.desfoque = lerOpcao('pz_desfoque');
     this.ombros = true;
@@ -99,17 +106,24 @@ export class Visao {
 
   setNariz(v) { this.nariz = !!v; try { localStorage.setItem('pz_nariz', v ? '1' : '0'); } catch (e) {} }
   setDesfoque(v) { this.desfoque = !!v; try { localStorage.setItem('pz_desfoque', v ? '1' : '0'); } catch (e) {} }
+  // escala-v1: campo de visão do menu (80/90/100/105); vale na hora e fica salvo no aparelho
+  setFov(v) { v = +v; if (!FOV_OPCOES.includes(v)) v = FOV_H; this.fovH = v; try { localStorage.setItem('pz_fov', String(v)); } catch (e) {} this.aplicarFov(); }
+  // nariz/ombros (corpo.js): fator para o tamanho na tela ficar igual ao de antes da escala-v1 (vertical antigo da mesma tela)
+  fatorCorpo() { return this._kCorpo || 1; }
 
   // campo de visão da câmera do mundo (a câmera da arma continua com 65°)
   aplicarFov() {
     const cam = this.g.camera, a = innerWidth / Math.max(1, innerHeight);
-    cam.fov = fovVertical(a); cam.aspect = a; cam.updateProjectionMatrix();
+    cam.fov = fovVertical(a, this.fovH); cam.aspect = a; cam.updateProjectionMatrix();
     this.tanHV.set(Math.tan(fovHorizontal(cam.fov, a) / 2 * DEG), Math.tan(cam.fov / 2 * DEG));
+    const k = this.fovH / FOV_H; this.rampa.set(PERIF_A0 * k * DEG, PERIF_A1 * k * DEG); // 90° → 35–47°; 100° → 39–52° (perto dos 40–54° antigos)
+    this._kCorpo = Math.tan(cam.fov / 2 * DEG) / Math.tan(fovVerticalAntigo(a) / 2 * DEG);
   }
 
   estado() {
     const cam = this.g.camera, a = cam.aspect;
-    return { ligado: this.ligado, modo: this.modo, nariz: this.nariz, desfoque: this.desfoque, ombros: this.ombros,
+    return { ligado: this.ligado, modo: this.modo, nariz: this.nariz, desfoque: this.desfoque, ombros: this.ombros, fovEscolhido: this.fovH,
+      rampa: [+(this.rampa.x / DEG).toFixed(1), +(this.rampa.y / DEG).toFixed(1)], kCorpo: +this.fatorCorpo().toFixed(4),
       fovV: +cam.fov.toFixed(2), fovH: +fovHorizontal(cam.fov, a).toFixed(2), aspecto: +a.toFixed(3),
       visiveis: { faixas: this.faixas.filter(f => f.mesh.visible).length, ombros: this.ombros ? 2 : 0, ombrosDe: this.g.player?.maos ? 'maos' : 'corpo', nariz: this.nariz && this.corpo.mostrarNariz },
       corpo: this.corpo.info(),
@@ -118,7 +132,7 @@ export class Visao {
 
   // largura da faixa lateral (fração da tela de cada lado) onde a máscara pode ser > 0 (pior caso: topo/base da tela)
   _fracFaixa() {
-    const tH = this.tanHV.x, tV = this.tanHV.y, t0 = Math.tan(PERIF_A0 * DEG);
+    const tH = this.tanHV.x, tV = this.tanHV.y, t0 = Math.tan(this.rampa.x);
     const x = t0 * t0 - tV * tV; // na borda de cima/baixo (|y| = 1)
     const xn = x > 0 ? Math.sqrt(x) / tH : 0;
     return Math.min(0.5, Math.max(0, (1 - xn) / 2) + 0.01);
@@ -153,7 +167,7 @@ export class Visao {
   desenharAntes(r) {
     if (!this.ligado) return;
     const t0 = performance.now();
-    this.corpo.mostrarOmbros = this.ombros && !this.g.player?.maos; this.corpo.mostrarNariz = this.nariz; // V2: com os braços, os ombros são os deles (maos.js)
+    this.corpo.mostrarOmbros = this.ombros && !this.g.player?.maos; this.corpo.mostrarNariz = this.nariz && !this.g.player?.fogo?._lun; // V2: com os braços, os ombros são os deles (maos.js)
     this.corpo.antes(r);
     this.custo.ms += performance.now() - t0;
   }
@@ -175,7 +189,7 @@ export class Visao {
       }
       r.render(this.scene, this.cam);
     }
-    this.corpo.mostrarNariz = this.nariz;
+    this.corpo.mostrarNariz = this.nariz && !this.g.player?.fogo?._lun; // armas-v2: olhando pela luneta, sem nariz (o zoom 4x o aumentava)
     this.corpo.depois(r);
     this.custo.ms += performance.now() - t0; this.custo.n++;
     if (this.custo.n > 600) { this.custo.ms /= 2; this.custo.n /= 2; }
