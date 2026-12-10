@@ -13,6 +13,9 @@ export const ATM = {
   sunCol: { x: 1, y: 0.8, z: 0.55 },             // cor do brilho na névoa (mesmo espaço do fogColor)
   gradeA: { x: 0, y: 0, z: 0, w: 0 },            // x saturação (+), y contraste (+), z vinheta, w grão     (0 = neutro)
   gradeB: { x: 0, y: 0, z: 0, w: 0 },            // x 1/largura, y 1/altura (pixels do desenho), z tempo
+  // maos-v23: x, y = deslocamento (px) do canvas desenhado dentro da tela inteira. 0 no canvas do jogo; o canvas HD do celular (celular3d.js
+  // _hd) desenha só um pedaço da tela: sem isso a vinheta saía com o centro errado e pintava de PRETO o alto do canvas (dedos e vidro)
+  gradeD: { x: 0, y: 0, z: 0, w: 0 },
   lift: { x: 0, y: 0, z: 0 },                    // tom somado nas sombras (frio)
   gain: { x: 0, y: 0, z: 0 },                    // ganho nas luzes (quente) — 0 = neutro
   // Ajuste Visual (ajuste.js): z = 1 liga o trecho abaixo; com z = 0 (padrão) o shader segue exatamente o caminho de antes
@@ -53,7 +56,7 @@ export function atmosQuadro(dt) { tempoVisual(dt); ventoAtualiza(); }
 export const PZ_VENTO_GLSL = 'uniform highp vec2 pzTempo; uniform highp vec4 pzWind;\n';
 
 const GRADE_GLSL = /* glsl */`
-uniform vec4 pzGradeA; uniform vec4 pzGradeB; uniform vec3 pzLift; uniform vec3 pzGain; uniform vec4 pzGradeC; uniform vec3 pzTint;
+uniform vec4 pzGradeA; uniform vec4 pzGradeB; uniform vec4 pzGradeD; uniform vec3 pzLift; uniform vec3 pzGain; uniform vec4 pzGradeC; uniform vec3 pzTint;
 vec3 pzGrade(vec3 c) {
   if (pzGradeC.z > 0.5) {                                      // Ajuste Visual: temperatura/matiz e curva de tons (uniform → mesmo ramo na tela toda)
     c *= pzTint;
@@ -67,7 +70,7 @@ vec3 pzGrade(vec3 c) {
   float hl = smoothstep(0.08, 0.75, l);
   c += pzLift * (1.0 - hl);                                    // sombras frias
   c *= 1.0 + pzGain * hl;                                      // luzes quentes
-  vec2 q = gl_FragCoord.xy * pzGradeB.xy - 0.5;
+  vec2 q = (gl_FragCoord.xy + pzGradeD.xy) * pzGradeB.xy - 0.5;
   c *= 1.0 - pzGradeA.z * dot(q, q) * 2.0;                     // vinheta (0 no centro, -z nos cantos)
 #ifdef PZ_GRAIN
   float g = fract(sin(dot(gl_FragCoord.xy + fract(pzGradeB.z) * 97.0, vec2(12.9898, 78.233))) * 43758.5453);
@@ -106,7 +109,7 @@ export function installAtmos(level) {
 }
 export const atmosUniforms = () => ({
   pzFogP: { value: ATM.fogP }, pzSunDir: { value: ATM.sunDir }, pzSunCol: { value: ATM.sunCol },
-  pzGradeA: { value: ATM.gradeA }, pzGradeB: { value: ATM.gradeB }, pzLift: { value: ATM.lift }, pzGain: { value: ATM.gain },
+  pzGradeA: { value: ATM.gradeA }, pzGradeB: { value: ATM.gradeB }, pzGradeD: { value: ATM.gradeD }, pzLift: { value: ATM.lift }, pzGain: { value: ATM.gain },
   pzGradeC: { value: ATM.gradeC }, pzTint: { value: ATM.tint },
   pzTempo: { value: ATM.tempo }, pzWind: { value: ATM.wind },     // L0: sem declaração em shader nenhum ainda (o three ignora)
 });

@@ -13,6 +13,7 @@ const _r = new THREE.Vector3(), _d = new THREE.Vector3(), _g = new THREE.Vector3
 const CONE = [[0, -0.28], [0.26, 0], [-0.26, 0], [0.22, -0.3], [-0.22, -0.3], [0, -0.6]]; // golpe largo: [giro para o lado, para baixo] em rad
 // escala-v1: velocidades e passos em medida de gente (antes andar 3,8 m/s com passo de 1,31 m: "anda como gigante").
 // Andar 1,8 m/s a 2,4 passos/s = 0,75 m por passo; correr 6,0 m/s a 3,3 passos/s (antes 6,8 no código, 6,73 medido em regime). Joystick pela metade: metade da velocidade e passos mais curtos.
+const _qi = new THREE.Quaternion(), _ei = new THREE.Euler(); // maos-v24: _inercia
 export const ANDAR = 1.8, CORRER = 6.0, PASSOS_ANDAR = 2.4, PASSOS_CORRER = 3.3;
 
 // modelos da arma na mão (as mãos de caixa saíram: os braços de maos.js seguram as armas)
@@ -206,9 +207,13 @@ export class Player {
     if (tired > 0.55 && br > 0.98 && !this._breathed) { this.audio.breath(tired); this._breathed = true; } else if (br < 0) this._breathed = false;
     this.game.applyShake(cam, dt);
     this.audio.listener = { x: cam.position.x, y: cam.position.y, z: cam.position.z };
+    // maos-v25: áudio 3D — ouvinte na câmera; reverberação rua/dentro (mesma detecção do eco do tiro, a cada 0,5 s); passos dos zumbis (só lê a posição)
+    if (this.audio.ouvinte) { cam.updateMatrixWorld(); this.audio.ouvinte(cam); this._ambT = (this._ambT || 0) - dt;
+      if (this._ambT <= 0 && this.fogo && this.fogo._ambiente) { this._ambT = 0.5; this.audio.ambiente(this.fogo._ambiente(cam.position)); }
+      this.audio.passosZumbis(this.zombies && this.zombies.list, dt); }
 
     // armas-v2: arma de fogo (tiro, mira, recarga) em armas_jogo.js; zoom da mira por último na câmera
-    if (this.fogo) { if (this.w === 2) { this.fogo.late(dt, inp, cam); this.fogo.zoom(cam, this.fogo.status()); } else { this.fogo.soltarZoom(cam); inp.aim = false; inp.reload = false; inp.tipoMun = false; } }
+    if (this.fogo) { if (this.w === 2) { this.fogo.late(dt, inp, cam); this.fogo.zoom(cam, this.fogo.status()); this.fogo.camKick(cam); } else { this.fogo.soltarZoom(cam); inp.aim = false; inp.reload = false; inp.tipoMun = false; } }
     // ataque
     this.cd -= dt;
     const W = WEAPONS[this.w];
@@ -232,6 +237,25 @@ export class Player {
     if (inp.bomb) { inp.bomb = false; this._throw(); }
     this._updateBombs(dt);
     this._viewModel(dt, hsS * B);
+  }
+
+  // maos-v24: INÉRCIA da arma (e das mãos, que seguem a pegada): mola amortecida puxada pelo giro da câmera (a arma fica para trás e
+  // volta), pelo pulo (sobe na subida, cai na descida) e pela aterrissagem (afunda e assenta). Peso por arma: pistola leve e rápida,
+  // marreta/escopeta/fuzil mais lentas e mais fundas. Mirando quase some (a visada fica estável). test/maos/saltos.mjs
+  _inercia(dt, iv, m) {
+    const S = this._in || (this._in = { x: 0, y: 0, vx: 0, vy: 0, yaw: this.yaw || 0, pitch: this.pitch || 0 });
+    const cls = iv === 2 && this.fogo && this.fogo.mont ? this.fogo.mont.classe : null;
+    const peso = iv === 0 ? 1.0 : iv === 1 ? 1.7 : ({ pistola: 0.7, revolver: 0.75, smg: 1.0, escopeta: 1.35, fuzil: 1.3 })[cls] || 1.0;
+    let dy = (this.yaw || 0) - S.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); const dp = (this.pitch || 0) - S.pitch;
+    S.yaw = this.yaw || 0; S.pitch = this.pitch || 0;
+    const h = Math.max(1e-3, dt), cl = (v, a) => Math.max(-a, Math.min(a, v));
+    const pouso = this.landT !== undefined ? Math.sin(Math.PI * Math.min(1, this.landT / 0.3)) : 0;
+    const tx = cl(-dy / h * 0.006 * peso, 0.035), ty = cl(dp / h * 0.004 * peso, 0.025) + (this.grounded === false ? cl(-(this.vy || 0) * 0.0025 * peso, 0.02) : 0) - 0.022 * peso * pouso;
+    const w = 13 / Math.sqrt(peso), z = 0.75, n = Math.max(1, Math.ceil(h / (1 / 120))), d = Math.min(h, 0.1) / n;
+    for (let i = 0; i < n; i++) { S.vx += (w * w * (tx - S.x) - 2 * z * w * S.vx) * d; S.vy += (w * w * (ty - S.y) - 2 * z * w * S.vy) * d; S.x += S.vx * d; S.y += S.vy * d; }
+    const k = iv === 2 && this.fogo ? 1 - 0.75 * Math.min(1, this.fogo.mira || 0) : 1;
+    m.position.x += S.x * k; m.position.y += S.y * k;
+    _qi.setFromEuler(_ei.set(S.y * 1.2 * k, S.x * 1.4 * k, S.x * 1.8 * k, 'XYZ')); m.quaternion.premultiply(_qi);
   }
 
   _hit(W) {
@@ -278,7 +302,7 @@ export class Player {
     if (!own || own.type !== 'zombie') { const rn = this.world.interiores?.raioNao?.(o, f, toi); if (rn) { own = rn.own; toi = rn.t; hit = null; } }
     const pt = _p.copy(o).addScaledVector(f, toi).clone();
     const dir = f.clone();
-    if (!own) { if (!W.melee && hit) this.fx.burst(pt, 4, 0xaaaaaa, 2, 0.2); return; }
+    if (!own) { if (!W.melee && hit) this.fx.burst(pt, 4, 0xaaaaaa, 2, 0.2); return null; }
     const ref = own.ref;
     this.game.hitMarker();
     switch (own.type) {
@@ -298,6 +322,7 @@ export class Player {
       }
     }
     if (W.melee) this.game.shake(W.force * 0.012);
+    return own.type; // maos-v25: o que o golpe pegou (coronhada: som surdo só se acertou)
   }
 
   _use() {
@@ -338,10 +363,15 @@ export class Player {
 
   _viewModel(dt, hs) {
     const M = this.maos, iv = M ? M.avancar(dt, this) : this.w; // com os braços: a arma mostrada pode estar atrás da do jogo (trocando)
+    this.objMao?.quadro(); // maos-v24 (v28): itens de mão presos aos ossos da malha em uso
     const W = WEAPONS[iv], m = this.vm[iv];
     const cam = this.camera;
     this.vmRoot.position.copy(cam.position); this.vmRoot.quaternion.copy(cam.quaternion);
-    const bobX = Math.sin(this.bob) * 0.02 * hs, bobY = Math.abs(Math.cos(this.bob)) * 0.02 * hs;
+    // maos-v24: balanço e postura de corrida das mãos/arma por mola (velocidade contínua): parar de correr não dá tranco (saltos.mjs)
+    const sv = this._sv || (this._sv = { h: hs, hv: 0, r: 0, rv: 0 }), rT = Math.min(1, Math.max(0, (this.hsS || 0) - 1) / 0.7), wS = 9, nS = Math.max(1, Math.ceil(dt * 120)), dS = Math.min(dt, 0.1) / nS;
+    for (let i = 0; i < nS; i++) { sv.hv += (wS * wS * (hs - sv.h) - 2 * wS * sv.hv) * dS; sv.h += sv.hv * dS; sv.rv += (wS * wS * (rT - sv.r) - 2 * wS * sv.rv) * dS; sv.r += sv.rv * dS; }
+    this.hsV = Math.max(0, sv.h); this.runS = Math.min(1, Math.max(0, sv.r)); hs = this.hsV;
+    const cb = Math.cos(this.bob), bobX = Math.sin(this.bob) * 0.02 * hs, bobY = (Math.sqrt(cb * cb + 0.36) - 0.6) / 0.5662 * 0.02 * hs; // |cos| com a ponta arredondada (pisada sem tranco)
     let rx = 0, ry = 0, rz = 0, ox = 0, oy = 0, oz = 0;
     if (this.swingT >= 0 && iv === this.w) {
       const k = this.swingT / Math.max(0.2, W.cd);
@@ -359,12 +389,13 @@ export class Player {
       return;
     }
     // V2: arma mais para dentro da tela (fora dos botões da direita; em pé, mais ao centro), segurada pelas mãos; correndo, mais baixa
-    const kx = Math.min(1, Math.max(0.5, this.camera.aspect / 1.9)), run = Math.min(1, Math.max(0, (this.hsS || 0) - 1) / 0.7);
+    const kx = Math.min(1, Math.max(0.5, this.camera.aspect / 1.9)), run = this.runS;
     // V3.1: armas (e as mãos que as seguram) mais perto da câmera e um pouco mais altas: o detalhe das mãos aparece no celular,
     // acima da barra rápida e à esquerda dos botões (Redmi 873×393 deitado), sem cobrir a mira
     if (iv === 2 && this.fogo) this.fogo.pose(m, this, bobX, bobY, run, kx, M);
     else if (W.name === 'Pistola') { m.position.set(0.1 * kx + bobX + ox, -0.098 - bobY + oy - 0.03 * run, -0.355 + oz); m.rotation.set(rx + 0.04 - 0.25 * run, 0.05 + ry, rz - 0.1 * run, 'XYZ'); }
     else if (W.melee) poseGolpe(m, iv, this.swingT >= 0 && iv === this.w ? this.swingT : -1, { kx, bobX, bobY, run, resp: Math.sin(this.breathT || 0) * 0.003 }); // armas-v2.1: golpe por quadros-chave (golpe.js)
+    this._inercia(dt, iv, m);
     if (!(iv === 2 && this.fogo)) M.posArma(m); // armas de fogo: guardar/sacar dentro de ArmaFogo.pose (armas-v2.1)
     this.vm.forEach((v, k) => v.visible = k === iv && M.baixa < 0.97 && !(k === 2 && this.fogo && this.fogo.escondeVm));
     M.atualizar(this, m, iv, this.game.visao);

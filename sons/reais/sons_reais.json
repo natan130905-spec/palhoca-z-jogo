@@ -1,0 +1,1631 @@
+{
+ "formato": "Ogg Opus mono 48 kHz 64 kbit/s, pico -1 dBFS depois de decodificar",
+ "arquivos": {
+  "tiros": {
+   "pistola_9": [
+    [
+     "pistola_9_1",
+     [
+      828786,
+      0.0,
+      0.9
+     ],
+     {
+      "dur": 0.9,
+      "pico_db": -1.07,
+      "rms_db": -8.9,
+      "ataque_ms": 0.6,
+      "grave_lt200": 0.17,
+      "agudo_gt3k": 0.38
+     }
+    ],
+    [
+     "pistola_9_2",
+     [
+      371440,
+      0.0,
+      0.8
+     ],
+     {
+      "dur": 0.8,
+      "pico_db": -1.01,
+      "rms_db": -10.1,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.4,
+      "agudo_gt3k": 0.2
+     }
+    ],
+    [
+     "pistola_9_3",
+     [
+      392229,
+      0.0,
+      0.85
+     ],
+     {
+      "dur": 0.85,
+      "pico_db": -0.86,
+      "rms_db": -7.3,
+      "ataque_ms": 0.9,
+      "grave_lt200": 0.27,
+      "agudo_gt3k": 0.29
+     }
+    ],
+    [
+     "pistola_9_4",
+     [
+      855652,
+      0.0,
+      0.9
+     ],
+     {
+      "dur": 0.9,
+      "pico_db": -0.88,
+      "rms_db": -9.7,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.28,
+      "agudo_gt3k": 0.46
+     }
+    ]
+   ],
+   "pistola_compacta": [
+    [
+     "pistola_compacta_1",
+     [
+      803497,
+      0.04,
+      0.7
+     ],
+     {
+      "dur": 0.7,
+      "pico_db": -1.11,
+      "rms_db": -10.9,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.29,
+      "agudo_gt3k": 0.15
+     }
+    ],
+    [
+     "pistola_compacta_2",
+     [
+      731942,
+      3.7,
+      0.75
+     ],
+     {
+      "dur": 0.75,
+      "pico_db": -1.01,
+      "rms_db": -10.4,
+      "ataque_ms": 0.7,
+      "grave_lt200": 0.57,
+      "agudo_gt3k": 0.14
+     }
+    ],
+    [
+     "pistola_compacta_3",
+     [
+      731942,
+      5.57,
+      0.75
+     ],
+     {
+      "dur": 0.75,
+      "pico_db": -0.91,
+      "rms_db": -11.5,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.21,
+      "agudo_gt3k": 0.25
+     }
+    ]
+   ],
+   "pistola_45": [
+    [
+     "pistola_45_1",
+     [
+      835199,
+      1.25,
+      0.95
+     ],
+     {
+      "dur": 0.95,
+      "pico_db": -0.86,
+      "rms_db": -12.4,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.44,
+      "agudo_gt3k": 0.3
+     }
+    ],
+    [
+     "pistola_45_2",
+     [
+      835199,
+      5.02,
+      0.95
+     ],
+     {
+      "dur": 0.95,
+      "pico_db": -0.68,
+      "rms_db": -12.4,
+      "ataque_ms": 0.4,
+      "grave_lt200": 0.4,
+      "agudo_gt3k": 0.34
+     }
+    ],
+    [
+     "pistola_45_3",
+     [
+      835199,
+      9.0,
+      0.95
+     ],
+     {
+      "dur": 0.95,
+      "pico_db": -0.84,
+      "rms_db": -13.5,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.43,
+      "agudo_gt3k": 0.29
+     }
+    ]
+   ],
+   "revolver_38": [
+    [
+     "revolver_38_1",
+     [
+      683186,
+      0.02,
+      0.85
+     ],
+     {
+      "dur": 0.85,
+      "pico_db": -1.1,
+      "rms_db": -10.9,
+      "ataque_ms": 0.8,
+      "grave_lt200": 0.66,
+      "agudo_gt3k": 0.08
+     }
+    ],
+    [
+     "revolver_38_2",
+     [
+      683175,
+      0.06,
+      1.1
+     ],
+     {
+      "dur": 1.1,
+      "pico_db": -0.89,
+      "rms_db": -9.7,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.38,
+      "agudo_gt3k": 0.1
+     }
+    ],
+    [
+     "revolver_38_3",
+     [
+      835200,
+      0.2,
+      1.0
+     ],
+     {
+      "dur": 1.0,
+      "pico_db": -0.91,
+      "rms_db": -13.8,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.6,
+      "agudo_gt3k": 0.27
+     }
+    ],
+    [
+     "revolver_38_4",
+     [
+      835200,
+      2.04,
+      1.0
+     ],
+     {
+      "dur": 1.0,
+      "pico_db": -0.89,
+      "rms_db": -13.2,
+      "ataque_ms": 0.7,
+      "grave_lt200": 0.62,
+      "agudo_gt3k": 0.24
+     }
+    ]
+   ],
+   "submetralhadora": [
+    [
+     "submetralhadora_1",
+     [
+      390663,
+      0.0,
+      0.42
+     ],
+     {
+      "dur": 0.42,
+      "pico_db": -1.05,
+      "rms_db": -8.0,
+      "ataque_ms": 0.1,
+      "grave_lt200": 0.16,
+      "agudo_gt3k": 0.2
+     }
+    ],
+    [
+     "submetralhadora_2",
+     [
+      201672,
+      0.22,
+      0.4
+     ],
+     {
+      "dur": 0.4,
+      "pico_db": -1.01,
+      "rms_db": -12.3,
+      "ataque_ms": 0.4,
+      "grave_lt200": 0.35,
+      "agudo_gt3k": 0.15
+     }
+    ],
+    [
+     "submetralhadora_3",
+     [
+      201672,
+      0.94,
+      0.4
+     ],
+     {
+      "dur": 0.4,
+      "pico_db": -1.14,
+      "rms_db": -12.5,
+      "ataque_ms": 0.2,
+      "grave_lt200": 0.16,
+      "agudo_gt3k": 0.25
+     }
+    ]
+   ],
+   "escopeta_bomba": [
+    [
+     "escopeta_bomba_1",
+     [
+      569309,
+      0.12,
+      1.25
+     ],
+     {
+      "dur": 1.25,
+      "pico_db": -0.97,
+      "rms_db": -8.5,
+      "ataque_ms": 0.9,
+      "grave_lt200": 0.38,
+      "agudo_gt3k": 0.26
+     }
+    ],
+    [
+     "escopeta_bomba_2",
+     [
+      427595,
+      0.05,
+      1.2
+     ],
+     {
+      "dur": 1.2,
+      "pico_db": -1.13,
+      "rms_db": -8.9,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.19,
+      "agudo_gt3k": 0.28
+     }
+    ],
+    [
+     "escopeta_bomba_3",
+     [
+      410551,
+      0.69,
+      1.3
+     ],
+     {
+      "dur": 1.3,
+      "pico_db": -0.99,
+      "rms_db": -9.6,
+      "ataque_ms": 0.8,
+      "grave_lt200": 0.52,
+      "agudo_gt3k": 0.02
+     }
+    ]
+   ],
+   "escopeta_dupla": [
+    [
+     "escopeta_dupla_1",
+     [
+      427595,
+      0.05,
+      1.25
+     ],
+     {
+      "dur": 1.25,
+      "pico_db": -1.09,
+      "rms_db": -8.9,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.16,
+      "agudo_gt3k": 0.31
+     }
+    ],
+    [
+     "escopeta_dupla_2",
+     [
+      569309,
+      0.12,
+      1.3
+     ],
+     {
+      "dur": 1.3,
+      "pico_db": -0.9,
+      "rms_db": -8.3,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.49,
+      "agudo_gt3k": 0.21
+     }
+    ]
+   ],
+   "carabina": [
+    [
+     "carabina_1",
+     [
+      881733,
+      0.0,
+      1.15
+     ],
+     {
+      "dur": 1.15,
+      "pico_db": -0.98,
+      "rms_db": -8.8,
+      "ataque_ms": 0.2,
+      "grave_lt200": 0.16,
+      "agudo_gt3k": 0.15
+     }
+    ],
+    [
+     "carabina_2",
+     [
+      427597,
+      0.58,
+      1.2
+     ],
+     {
+      "dur": 1.2,
+      "pico_db": -1.01,
+      "rms_db": -7.7,
+      "ataque_ms": 0.7,
+      "grave_lt200": 0.39,
+      "agudo_gt3k": 0.18
+     }
+    ]
+   ],
+   "fuzil_ferrolho": [
+    [
+     "fuzil_ferrolho_1",
+     [
+      855841,
+      0.0,
+      1.3
+     ],
+     {
+      "dur": 1.174,
+      "pico_db": -0.99,
+      "rms_db": -7.8,
+      "ataque_ms": 0.7,
+      "grave_lt200": 0.42,
+      "agudo_gt3k": 0.44
+     }
+    ],
+    [
+     "fuzil_ferrolho_2",
+     [
+      855842,
+      0.0,
+      1.3
+     ],
+     {
+      "dur": 1.3,
+      "pico_db": -1.07,
+      "rms_db": -8.4,
+      "ataque_ms": 0.7,
+      "grave_lt200": 0.42,
+      "agudo_gt3k": 0.44
+     }
+    ],
+    [
+     "fuzil_ferrolho_3",
+     [
+      710084,
+      0.82,
+      1.3
+     ],
+     {
+      "dur": 1.3,
+      "pico_db": -0.76,
+      "rms_db": -11.0,
+      "ataque_ms": 0.4,
+      "grave_lt200": 0.61,
+      "agudo_gt3k": 0.01
+     }
+    ]
+   ],
+   "fuzil_precisao": [
+    [
+     "fuzil_precisao_1",
+     [
+      855843,
+      0.0,
+      1.4
+     ],
+     {
+      "dur": 1.4,
+      "pico_db": -0.64,
+      "rms_db": -7.3,
+      "ataque_ms": 0.7,
+      "grave_lt200": 0.47,
+      "agudo_gt3k": 0.4
+     }
+    ],
+    [
+     "fuzil_precisao_2",
+     [
+      710084,
+      0.82,
+      1.35
+     ],
+     {
+      "dur": 1.35,
+      "pico_db": -1.01,
+      "rms_db": -11.0,
+      "ataque_ms": 0.4,
+      "grave_lt200": 0.62,
+      "agudo_gt3k": 0.01
+     }
+    ]
+   ]
+  },
+  "mecanica": {
+   "pente_sai": [
+    [
+     "pente_sai_1",
+     [
+      719243,
+      0.0,
+      0.47
+     ],
+     {
+      "dur": 0.47,
+      "pico_db": -1.05,
+      "rms_db": -23.7,
+      "ataque_ms": 18.5,
+      "grave_lt200": 0.0,
+      "agudo_gt3k": 0.76
+     }
+    ],
+    [
+     "pente_sai_2",
+     [
+      693124,
+      0.0,
+      0.5
+     ],
+     {
+      "dur": 0.5,
+      "pico_db": -0.92,
+      "rms_db": -16.4,
+      "ataque_ms": 19.3,
+      "grave_lt200": 0.0,
+      "agudo_gt3k": 0.94
+     }
+    ]
+   ],
+   "pente_entra": [
+    [
+     "pente_entra_1",
+     [
+      693124,
+      0.77,
+      0.45
+     ],
+     {
+      "dur": 0.45,
+      "pico_db": -0.94,
+      "rms_db": -28.0,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.01,
+      "agudo_gt3k": 0.5
+     }
+    ],
+    [
+     "pente_entra_2",
+     [
+      674569,
+      1.0,
+      0.62
+     ],
+     {
+      "dur": 0.62,
+      "pico_db": -0.85,
+      "rms_db": -23.8,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.01,
+      "agudo_gt3k": 0.51
+     }
+    ]
+   ],
+   "ferrolho_solta": [
+    [
+     "ferrolho_solta_1",
+     [
+      854486,
+      0.18,
+      0.5
+     ],
+     {
+      "dur": 0.5,
+      "pico_db": -0.91,
+      "rms_db": -23.0,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.0,
+      "agudo_gt3k": 0.67
+     }
+    ],
+    [
+     "ferrolho_solta_2",
+     [
+      693124,
+      1.33,
+      0.45
+     ],
+     {
+      "dur": 0.45,
+      "pico_db": -0.87,
+      "rms_db": -29.4,
+      "ataque_ms": 0.6,
+      "grave_lt200": 0.0,
+      "agudo_gt3k": 0.7
+     }
+    ],
+    [
+     "ferrolho_solta_3",
+     [
+      674569,
+      3.52,
+      0.45
+     ],
+     {
+      "dur": 0.45,
+      "pico_db": -1.12,
+      "rms_db": -16.3,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.0,
+      "agudo_gt3k": 0.92
+     }
+    ]
+   ],
+   "pente_fuzil_sai": [
+    [
+     "pente_fuzil_sai_1",
+     [
+      725397,
+      0.2,
+      0.55
+     ],
+     {
+      "dur": 0.55,
+      "pico_db": -0.97,
+      "rms_db": -26.4,
+      "ataque_ms": 12.1,
+      "grave_lt200": 0.0,
+      "agudo_gt3k": 0.29
+     }
+    ],
+    [
+     "pente_fuzil_sai_2",
+     [
+      677160,
+      0.08,
+      0.4
+     ],
+     {
+      "dur": 0.4,
+      "pico_db": -1.09,
+      "rms_db": -25.4,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.0,
+      "agudo_gt3k": 0.73
+     }
+    ],
+    [
+     "pente_fuzil_sai_3",
+     [
+      616757,
+      0.0,
+      0.3
+     ],
+     {
+      "dur": 0.3,
+      "pico_db": -0.93,
+      "rms_db": -23.9,
+      "ataque_ms": 4.4,
+      "grave_lt200": 0.0,
+      "agudo_gt3k": 0.82
+     }
+    ]
+   ],
+   "pente_fuzil_entra": [
+    [
+     "pente_fuzil_entra_1",
+     [
+      725397,
+      2.13,
+      0.6
+     ],
+     {
+      "dur": 0.6,
+      "pico_db": -0.96,
+      "rms_db": -24.3,
+      "ataque_ms": 0.8,
+      "grave_lt200": 0.0,
+      "agudo_gt3k": 0.46
+     }
+    ],
+    [
+     "pente_fuzil_entra_2",
+     [
+      677160,
+      1.83,
+      0.35
+     ],
+     {
+      "dur": 0.35,
+      "pico_db": -1.03,
+      "rms_db": -22.2,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.0,
+      "agudo_gt3k": 0.5
+     }
+    ],
+    [
+     "pente_fuzil_entra_3",
+     [
+      616757,
+      0.69,
+      0.3
+     ],
+     {
+      "dur": 0.3,
+      "pico_db": -1.05,
+      "rms_db": -20.6,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.0,
+      "agudo_gt3k": 0.64
+     }
+    ]
+   ],
+   "ferrolho_fuzil": [
+    [
+     "ferrolho_fuzil_1",
+     [
+      725397,
+      4.88,
+      0.35
+     ],
+     {
+      "dur": 0.35,
+      "pico_db": -0.97,
+      "rms_db": -11.8,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.0,
+      "agudo_gt3k": 0.74
+     }
+    ],
+    [
+     "ferrolho_fuzil_2",
+     [
+      677160,
+      3.4,
+      0.35
+     ],
+     {
+      "dur": 0.35,
+      "pico_db": -0.86,
+      "rms_db": -23.4,
+      "ataque_ms": 2.2,
+      "grave_lt200": 0.0,
+      "agudo_gt3k": 0.7
+     }
+    ],
+    [
+     "ferrolho_fuzil_3",
+     [
+      616757,
+      1.14,
+      0.33
+     ],
+     {
+      "dur": 0.33,
+      "pico_db": -1.0,
+      "rms_db": -20.3,
+      "ataque_ms": 0.9,
+      "grave_lt200": 0.0,
+      "agudo_gt3k": 0.59
+     }
+    ]
+   ],
+   "bomba": [
+    [
+     "bomba_1",
+     [
+      755495,
+      0.1,
+      0.42
+     ],
+     {
+      "dur": 0.42,
+      "pico_db": -1.13,
+      "rms_db": -16.0,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.0,
+      "agudo_gt3k": 0.78
+     }
+    ],
+    [
+     "bomba_2",
+     [
+      755495,
+      2.32,
+      0.38
+     ],
+     {
+      "dur": 0.38,
+      "pico_db": -0.9,
+      "rms_db": -17.2,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.0,
+      "agudo_gt3k": 0.78
+     }
+    ],
+    [
+     "bomba_3",
+     [
+      844181,
+      0.0,
+      0.12
+     ],
+     {
+      "dur": 0.12,
+      "pico_db": -0.96,
+      "rms_db": -18.9,
+      "ataque_ms": 5.3,
+      "grave_lt200": 0.0,
+      "agudo_gt3k": 0.84
+     }
+    ]
+   ],
+   "cartucho_entra": [
+    [
+     "cartucho_entra_1",
+     [
+      882671,
+      0.76,
+      0.36
+     ],
+     {
+      "dur": 0.36,
+      "pico_db": -0.94,
+      "rms_db": -28.3,
+      "ataque_ms": 0.7,
+      "grave_lt200": 0.0,
+      "agudo_gt3k": 0.96
+     }
+    ],
+    [
+     "cartucho_entra_2",
+     [
+      882671,
+      1.53,
+      0.3
+     ],
+     {
+      "dur": 0.3,
+      "pico_db": -1.0,
+      "rms_db": -23.1,
+      "ataque_ms": 1.5,
+      "grave_lt200": 0.41,
+      "agudo_gt3k": 0.49
+     }
+    ]
+   ],
+   "ferrolho_abre": [
+    [
+     "ferrolho_abre_1",
+     [
+      802673,
+      0.1,
+      0.62
+     ],
+     {
+      "dur": 0.62,
+      "pico_db": -0.93,
+      "rms_db": -29.8,
+      "ataque_ms": 0.8,
+      "grave_lt200": 0.0,
+      "agudo_gt3k": 0.27
+     }
+    ],
+    [
+     "ferrolho_abre_2",
+     [
+      267895,
+      1.14,
+      0.55
+     ],
+     {
+      "dur": 0.55,
+      "pico_db": -0.98,
+      "rms_db": -18.0,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.0,
+      "agudo_gt3k": 0.43
+     }
+    ]
+   ],
+   "ferrolho_fecha": [
+    [
+     "ferrolho_fecha_1",
+     [
+      802673,
+      1.02,
+      0.6
+     ],
+     {
+      "dur": 0.6,
+      "pico_db": -1.0,
+      "rms_db": -26.4,
+      "ataque_ms": 8.0,
+      "grave_lt200": 0.01,
+      "agudo_gt3k": 0.69
+     }
+    ],
+    [
+     "ferrolho_fecha_2",
+     [
+      267895,
+      1.9,
+      0.55
+     ],
+     {
+      "dur": 0.55,
+      "pico_db": -1.07,
+      "rms_db": -26.9,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.01,
+      "agudo_gt3k": 0.17
+     }
+    ]
+   ],
+   "cao": [
+    [
+     "cao_1",
+     [
+      240698,
+      0.33,
+      0.35
+     ],
+     {
+      "dur": 0.35,
+      "pico_db": -0.89,
+      "rms_db": -12.7,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.0,
+      "agudo_gt3k": 0.93
+     }
+    ],
+    [
+     "cao_2",
+     [
+      240698,
+      1.67,
+      0.35
+     ],
+     {
+      "dur": 0.35,
+      "pico_db": -1.1,
+      "rms_db": -18.7,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.0,
+      "agudo_gt3k": 0.82
+     }
+    ]
+   ],
+   "tambor_girar": [
+    [
+     "tambor_girar",
+     [
+      501560,
+      2.58,
+      1.3
+     ],
+     {
+      "dur": 1.3,
+      "pico_db": -1.14,
+      "rms_db": -26.4,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.03,
+      "agudo_gt3k": 0.87
+     }
+    ]
+   ],
+   "capsulas_tambor": [
+    [
+     "capsulas_tambor",
+     [
+      693125,
+      0.05,
+      1.3
+     ],
+     {
+      "dur": 1.3,
+      "pico_db": -1.05,
+      "rms_db": -18.5,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.01,
+      "agudo_gt3k": 0.87
+     }
+    ]
+   ],
+   "bala_entra": [
+    [
+     "bala_entra_1",
+     [
+      881371,
+      4.93,
+      0.3
+     ],
+     {
+      "dur": 0.3,
+      "pico_db": -0.78,
+      "rms_db": -23.5,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.0,
+      "agudo_gt3k": 0.99
+     }
+    ],
+    [
+     "bala_entra_2",
+     [
+      881371,
+      12.55,
+      0.3
+     ],
+     {
+      "dur": 0.3,
+      "pico_db": -1.0,
+      "rms_db": -24.7,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.0,
+      "agudo_gt3k": 0.85
+     }
+    ]
+   ],
+   "vazio": [
+    [
+     "vazio_1",
+     [
+      674568,
+      0.0,
+      0.28
+     ],
+     {
+      "dur": 0.28,
+      "pico_db": -0.99,
+      "rms_db": -18.1,
+      "ataque_ms": 26.1,
+      "grave_lt200": 0.0,
+      "agudo_gt3k": 0.79
+     }
+    ],
+    [
+     "vazio_2",
+     [
+      508247,
+      9.27,
+      0.3
+     ],
+     {
+      "dur": 0.3,
+      "pico_db": -1.01,
+      "rms_db": -22.4,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.0,
+      "agudo_gt3k": 0.92
+     }
+    ]
+   ],
+   "vazio_fuzil": [
+    [
+     "vazio_fuzil_1",
+     [
+      725402,
+      0.02,
+      0.4
+     ],
+     {
+      "dur": 0.4,
+      "pico_db": -1.07,
+      "rms_db": -14.1,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.0,
+      "agudo_gt3k": 0.6
+     }
+    ],
+    [
+     "vazio_fuzil_2",
+     [
+      702662,
+      0.55,
+      0.3
+     ],
+     {
+      "dur": 0.281,
+      "pico_db": -0.86,
+      "rms_db": -17.4,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.0,
+      "agudo_gt3k": 0.66
+     }
+    ]
+   ],
+   "capsula_concreto": [
+    [
+     "capsula_concreto_1",
+     [
+      210102,
+      0.05,
+      0.2
+     ],
+     {
+      "dur": 0.2,
+      "pico_db": -1.13,
+      "rms_db": -20.1,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.0,
+      "agudo_gt3k": 1.0
+     }
+    ],
+    [
+     "capsula_concreto_2",
+     [
+      210102,
+      4.08,
+      0.2
+     ],
+     {
+      "dur": 0.2,
+      "pico_db": -0.96,
+      "rms_db": -25.2,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.01,
+      "agudo_gt3k": 0.99
+     }
+    ],
+    [
+     "capsula_concreto_3",
+     [
+      210102,
+      5.43,
+      0.2
+     ],
+     {
+      "dur": 0.2,
+      "pico_db": -1.08,
+      "rms_db": -24.9,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.0,
+      "agudo_gt3k": 1.0
+     }
+    ],
+    [
+     "capsula_concreto_4",
+     [
+      210102,
+      9.92,
+      0.2
+     ],
+     {
+      "dur": 0.2,
+      "pico_db": -0.9,
+      "rms_db": -23.2,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.01,
+      "agudo_gt3k": 0.99
+     }
+    ]
+   ],
+   "capsula_escopeta": [
+    [
+     "capsula_escopeta",
+     [
+      620929,
+      0.05,
+      0.14
+     ],
+     {
+      "dur": 0.14,
+      "pico_db": -1.14,
+      "rms_db": -18.2,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.07,
+      "agudo_gt3k": 0.74
+     }
+    ]
+   ],
+   "coronhada": [
+    [
+     "coronhada_1",
+     [
+      773737,
+      0.0,
+      0.19
+     ],
+     {
+      "dur": 0.189,
+      "pico_db": -1.29,
+      "rms_db": -15.7,
+      "ataque_ms": 4.0,
+      "grave_lt200": 0.8,
+      "agudo_gt3k": 0.03
+     }
+    ],
+    [
+     "coronhada_2",
+     [
+      773738,
+      0.0,
+      0.17
+     ],
+     {
+      "dur": 0.17,
+      "pico_db": -1.27,
+      "rms_db": -16.0,
+      "ataque_ms": 0.3,
+      "grave_lt200": 0.89,
+      "agudo_gt3k": 0.03
+     }
+    ],
+    [
+     "coronhada_3",
+     [
+      276600,
+      0.2,
+      0.12
+     ],
+     {
+      "dur": 0.12,
+      "pico_db": -1.08,
+      "rms_db": -13.1,
+      "ataque_ms": 0.3,
+      "grave_lt200": 0.88,
+      "agudo_gt3k": 0.01
+     }
+    ]
+   ],
+   "capsula_fuzil": [
+    [
+     "capsula_fuzil_1",
+     [
+      460859,
+      0.25,
+      0.4
+     ],
+     {
+      "dur": 0.4,
+      "pico_db": -1.12,
+      "rms_db": -16.8,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.0,
+      "agudo_gt3k": 1.0
+     }
+    ],
+    [
+     "capsula_fuzil_2",
+     [
+      460859,
+      3.33,
+      0.4
+     ],
+     {
+      "dur": 0.4,
+      "pico_db": -0.95,
+      "rms_db": -16.2,
+      "ataque_ms": 0.5,
+      "grave_lt200": 0.0,
+      "agudo_gt3k": 1.0
+     }
+    ]
+   ]
+  }
+ },
+ "fontes": {
+  "201672": {
+   "title": "MP5 submachine gun down the block.aif",
+   "user": "Franki-01234",
+   "pagina": "https://freesound.org/people/Franki-01234/sounds/201672/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "210102": {
+   "title": "Brass bullet shell casing drop onto concrete, multiple takes",
+   "user": "GrayJoy",
+   "pagina": "https://freesound.org/people/GrayJoy/sounds/210102/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "240698": {
+   "title": "Revolver Cocking.wav",
+   "user": "ajoyce86",
+   "pagina": "https://freesound.org/people/ajoyce86/sounds/240698/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "267895": {
+   "title": "Mosin Nagant Bolt (fast).wav",
+   "user": "rammbostein",
+   "pagina": "https://freesound.org/people/rammbostein/sounds/267895/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "276600": {
+   "title": "body_hit.wav",
+   "user": "insanity54",
+   "pagina": "https://freesound.org/people/insanity54/sounds/276600/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "371440": {
+   "title": "Single Pistol Gunshot 2.wav",
+   "user": "morganpurkis",
+   "pagina": "https://freesound.org/people/morganpurkis/sounds/371440/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "390663": {
+   "title": "Submachine Gun.wav",
+   "user": "morganpurkis",
+   "pagina": "https://freesound.org/people/morganpurkis/sounds/390663/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "392229": {
+   "title": "Single Pistol Gunshot 3.3.wav",
+   "user": "morganpurkis",
+   "pagina": "https://freesound.org/people/morganpurkis/sounds/392229/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "410551": {
+   "title": "Shotgun kaliber 20 compressed the spike by 12 dB wav",
+   "user": "straget",
+   "pagina": "https://freesound.org/people/straget/sounds/410551/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "427595": {
+   "title": "20 gauge shotgun gunshot",
+   "user": "michorvath",
+   "pagina": "https://freesound.org/people/michorvath/sounds/427595/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "427597": {
+   "title": "AR15 rifle shot from 50 yards away",
+   "user": "michorvath",
+   "pagina": "https://freesound.org/people/michorvath/sounds/427597/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "460859": {
+   "title": "BLLTShel_30CAL BULLET DROP_MP.wav",
+   "user": "MPierluissi",
+   "pagina": "https://freesound.org/people/MPierluissi/sounds/460859/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "501560": {
+   "title": "Single Action Revolver Cylinder Spinning.wav",
+   "user": "shelbyshark",
+   "pagina": "https://freesound.org/people/shelbyshark/sounds/501560/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "508247": {
+   "title": "9mmFiringEmptyChamber.wav",
+   "user": "shelbyshark",
+   "pagina": "https://freesound.org/people/shelbyshark/sounds/508247/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "569309": {
+   "title": "Saiga 12k Gunshot(12ga).mp3",
+   "user": "Kobrakon47",
+   "pagina": "https://freesound.org/people/Kobrakon47/sounds/569309/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "616757": {
+   "title": "MP5A3 Reload",
+   "user": "oneshotofficial",
+   "pagina": "https://freesound.org/people/oneshotofficial/sounds/616757/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "620929": {
+   "title": "empty shotgun shells/casings hitting ground bouncing",
+   "user": "Metrolynn",
+   "pagina": "https://freesound.org/people/Metrolynn/sounds/620929/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "674568": {
+   "title": "9mm Handgun Being Dry Fired",
+   "user": "serøutōnin--deprivəd",
+   "pagina": "https://freesound.org/people/serøutōnin--deprivəd/sounds/674568/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "674569": {
+   "title": "Browning Hi-Power handgun being reloaded while empty. Full sequence",
+   "user": "serøutōnin--deprivəd",
+   "pagina": "https://freesound.org/people/serøutōnin--deprivəd/sounds/674569/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "677160": {
+   "title": "Uzi submachine gun being reloaded while empty. Full sequence",
+   "user": "serøutōnin--deprivəd",
+   "pagina": "https://freesound.org/people/serøutōnin--deprivəd/sounds/677160/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "683175": {
+   "title": "357 Magnum Revolver Gunshot with Tail",
+   "user": "Shark_Anthony",
+   "pagina": "https://freesound.org/people/Shark_Anthony/sounds/683175/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "683186": {
+   "title": "357 Magnum Revolver Gunshot",
+   "user": "Shark_Anthony",
+   "pagina": "https://freesound.org/people/Shark_Anthony/sounds/683186/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "693124": {
+   "title": "Makarov 9mm Handgun being reloaded while empty. Full sequence",
+   "user": "serøutōnin--deprivəd",
+   "pagina": "https://freesound.org/people/serøutōnin--deprivəd/sounds/693124/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "693125": {
+   "title": "22lr Revolver ejecting bullets from cylinder",
+   "user": "serøutōnin--deprivəd",
+   "pagina": "https://freesound.org/people/serøutōnin--deprivəd/sounds/693125/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "702662": {
+   "title": "Remington 870 pull up and dry fire",
+   "user": "areniporgen",
+   "pagina": "https://freesound.org/people/areniporgen/sounds/702662/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "710084": {
+   "title": "Rifle gunshot, one shot",
+   "user": "felix.blume",
+   "pagina": "https://freesound.org/people/felix.blume/sounds/710084/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "719243": {
+   "title": "A small pistol's magazine being removed",
+   "user": "serøutōnin--deprivəd",
+   "pagina": "https://freesound.org/people/serøutōnin--deprivəd/sounds/719243/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "725397": {
+   "title": "An M16 Rifle being reloaded while empty; full sequence",
+   "user": "serøutōnin--deprivəd",
+   "pagina": "https://freesound.org/people/serøutōnin--deprivəd/sounds/725397/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "725402": {
+   "title": "A rifle being dry fired once",
+   "user": "serøutōnin--deprivəd",
+   "pagina": "https://freesound.org/people/serøutōnin--deprivəd/sounds/725402/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "731942": {
+   "title": "9mm Pistol Gunshots",
+   "user": "DledeSOUND",
+   "pagina": "https://freesound.org/people/DledeSOUND/sounds/731942/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "755495": {
+   "title": "Remington 870 12 gauge shotgun pump racking cha chock",
+   "user": "TotallyPhilip",
+   "pagina": "https://freesound.org/people/TotallyPhilip/sounds/755495/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "773737": {
+   "title": "Punch 1",
+   "user": "qubodup",
+   "pagina": "https://freesound.org/people/qubodup/sounds/773737/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "773738": {
+   "title": "Punch 2",
+   "user": "qubodup",
+   "pagina": "https://freesound.org/people/qubodup/sounds/773738/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "802673": {
+   "title": "Mauser 98k - bolt-action mechanism sound",
+   "user": "Walking.With.Microphones",
+   "pagina": "https://freesound.org/people/Walking.With.Microphones/sounds/802673/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "803497": {
+   "title": "Pocket Pistol gunshot 2 (Outside of room)",
+   "user": "mahecic",
+   "pagina": "https://freesound.org/people/mahecic/sounds/803497/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "828786": {
+   "title": "Glock 19X",
+   "user": "areniporgen",
+   "pagina": "https://freesound.org/people/areniporgen/sounds/828786/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "835199": {
+   "title": ".45 Auto Gunshots",
+   "user": "C-V",
+   "pagina": "https://freesound.org/people/C-V/sounds/835199/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "835200": {
+   "title": "Revolver Gunshots",
+   "user": "C-V",
+   "pagina": "https://freesound.org/people/C-V/sounds/835200/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "844181": {
+   "title": "R870 Pump 4",
+   "user": "qubodup",
+   "pagina": "https://freesound.org/people/qubodup/sounds/844181/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "854486": {
+   "title": "A small pistol's slide being released \\\\ bright sounding",
+   "user": "serøutōnin--deprivəd",
+   "pagina": "https://freesound.org/people/serøutōnin--deprivəd/sounds/854486/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "855652": {
+   "title": "A Glock handgun being shot 3x // punchy hollywood-esque sounding shots w/ airy forest reverb",
+   "user": "serøutōnin--deprivəd",
+   "pagina": "https://freesound.org/people/serøutōnin--deprivəd/sounds/855652/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "855841": {
+   "title": "An AK-47 being shot // has distinctive metallic kalashnikov-esque report",
+   "user": "serøutōnin--deprivəd",
+   "pagina": "https://freesound.org/people/serøutōnin--deprivəd/sounds/855841/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "855842": {
+   "title": "An AK-47 being shot // has distinctive metallic kalashnikov-esque report // punchy sounding",
+   "user": "serøutōnin--deprivəd",
+   "pagina": "https://freesound.org/people/serøutōnin--deprivəd/sounds/855842/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "855843": {
+   "title": "An AK-47 being shot // has distinctive metallic kalashnikov-esque report // punchy sounding w/ distant trailing reverb",
+   "user": "serøutōnin--deprivəd",
+   "pagina": "https://freesound.org/people/serøutōnin--deprivəd/sounds/855843/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "881371": {
+   "title": "A .22LR Revolver being reloaded individually with bullets // cylinder shut at the end",
+   "user": "serøutōnin--deprivəd",
+   "pagina": "https://freesound.org/people/serøutōnin--deprivəd/sounds/881371/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "881733": {
+   "title": "An M16 Assault Rifle being shot once with crackly tail // one take",
+   "user": "serøutōnin--deprivəd",
+   "pagina": "https://freesound.org/people/serøutōnin--deprivəd/sounds/881733/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  },
+  "882671": {
+   "title": "A SPAS 12 shotgun being loaded with 3 shells and cocked",
+   "user": "serøutōnin--deprivəd",
+   "pagina": "https://freesound.org/people/serøutōnin--deprivəd/sounds/882671/",
+   "licenca": [
+    "creativecommons.org/publicdomain/zero/1.0/"
+   ]
+  }
+ }
+}

@@ -4,15 +4,19 @@
 // Nada aqui muda a IA dos zumbis, a destruição (só chama as funções de dano que o golpe já usa) nem a física.
 import * as THREE from 'three';
 import { ModelosArmas } from './armas_modelos.js';
-import { ARMAS, CALIBRES, MATERIAIS_BALA } from './armas_dados.js';
+import { ARMAS, CALIBRES, MATERIAIS_BALA, chanceEngasgo } from './armas_dados.js';
 import { ACESSORIOS, statusFinal, dispersaoAtual, danoNaDistancia, materialDaBala, recarregar, tempoRecarga } from './acessorios.js';
 import { armaDoItem, normArma, itemMunicao, nomeTipo, proximoTipo, TIPOS_DO_CALIBRE } from './armas_estado.js';
 import { materialDaPeca, materialPorta, materialMobilia, temVidro } from './destrocos.js';
 import { ITEMS } from './items.js';
 import { PEGADA } from './armas_pegada.js';
-import { AnimFogo, MECANISMO } from './armas_anim.js';
+import { AnimFogo, MECANISMO, CURSO_SLIDE } from './armas_anim.js';
+import { Capsulas } from './capsulas.js';
 
 const D2R = Math.PI / 180;
+// maos-v25: coronhada (arma vazia) — mesmo formato de golpe do taco (player.js WEAPONS), mais fraco e mais curto
+export const CORONHA = { curta: { name: 'Coronhada', melee: true, range: 1.7, dmg: 16, chunk: 5, force: 2.2, cd: 0.72, stam: 0, hitAt: 0.2, rad: 0.3 },
+  longa: { name: 'Coronhada', melee: true, range: 2.0, dmg: 24, chunk: 8, force: 3.2, cd: 0.72, stam: 0, hitAt: 0.2, rad: 0.4 } };
 const _o = new THREE.Vector3(), _f = new THREE.Vector3(), _d = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3(), _p = new THREE.Vector3(), _v = new THREE.Vector3();
 const ss = (t) => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -32,22 +36,31 @@ const QUADRIL = {
   longa: { ancora: 'coronha', P: [0.11, -0.15, 0.13], alvo: [-0.1, -0.35, -6], rol: 0.1, ombros: { D: [0.17, -0.22, -0.08], E: [-0.07, -0.26, -0.2] } },
 };
 const grupoQ = (id, cls) => id === 'escopeta_dupla' ? 'dupla' : LONGA(cls) ? 'longa' : 'curta';
-const _hq = new THREE.Quaternion(), _hq2 = new THREE.Quaternion(), _he = new THREE.Euler(), _hm = new THREE.Matrix4(), _hv = new THREE.Vector3(), _hv2 = new THREE.Vector3(), _hv3 = new THREE.Vector3();
+const _hq = new THREE.Quaternion(), _hq2 = new THREE.Quaternion(), _he = new THREE.Euler(), _hm = new THREE.Matrix4(), _hv = new THREE.Vector3(), _hv2 = new THREE.Vector3(), _hv3 = new THREE.Vector3(), _hv4 = new THREE.Vector3();
 const SEM_CUSTO = new Set(['debris']); // lasca solta: a bala passa sem perder força (igual ao golpe)
 
 export class ArmaFogo {
   constructor(game, player, level) {
     this.g = game; this.P = player; this.level = level; this.nivel = level === 0 ? 'leve' : 'alto';
     this.modelos = new ModelosArmas(this.nivel, 'models/armas/', { txt: true });
+    this.caps = game.scene ? new Capsulas(game.scene, game.audio, this.nivel) : null; this.ejeta = []; this.engasgos = 0; this.destrava = null; // maos-v24: cápsulas, engasgo
     // grupo da arma de fogo (era o bloco preto da pistola antiga): fica no lugar do vm[2] do jogador
     const vm2 = player.vm[2]; for (const c of [...vm2.children]) { vm2.remove(c); c.geometry?.dispose(); }
     this.raiz = vm2;
+    // maos-v24 (v27): clarão com as imagens de game/tex/clarao (pistola / fuzil / escopeta, variação a/b sorteada por tiro): 1 plano de
+    // frente (centrado no cano) e 2 de lado (em cruz, a boca do cano na borda e a chama para a frente). Antes da textura carregar: cor sólida.
     const fm = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
-    const fg = new THREE.PlaneGeometry(0.09, 0.09), flash = new THREE.Group(); flash.name = 'clarao';
-    for (let k = 0; k < 3; k++) { const q = new THREE.Mesh(fg, fm); q.rotation.set(k === 2 ? Math.PI / 2 : 0, k === 1 ? Math.PI / 2 : 0, 0); flash.add(q); }
+    const flash = new THREE.Group(); flash.name = 'clarao';
+    const fr = new THREE.Mesh(new THREE.PlaneGeometry(0.09, 0.09), fm), lado = new THREE.Group(); lado.rotation.y = Math.PI / 2; // +x do plano → −z (frente)
+    const gl = new THREE.PlaneGeometry(0.16, 0.08).translate(0.08, 0, 0), l1 = new THREE.Mesh(gl, fm), l2 = new THREE.Mesh(gl, fm); l2.rotation.x = Math.PI / 2;
+    lado.add(l1, l2); flash.add(fr, lado); this._clarao = { fr, l1, l2, lado, mats: {} };
+    { const tl = new THREE.TextureLoader(), M = this._clarao.mats;
+      for (const t of ['pistola', 'fuzil', 'escopeta']) for (const v of ['frente', 'lado']) for (const ab of ['a', 'b']) {
+        const m = fm.clone(); m.color.set(0xffffff); m.visible = false; M[t + '_' + v + '_' + ab] = m;
+        tl.load('tex/clarao/clarao_' + t + '_' + v + '_' + ab + '.png', (tx) => { tx.colorSpace = THREE.SRGBColorSpace; m.map = tx; m.visible = true; m.needsUpdate = true; }, undefined, () => {}); } }
     flash.visible = false; this.flash = flash; vm2.userData.flash = flash;
     this.uid = null; this.mont = null; this.pedido = null; this.erro = null;
-    this.mira = 0; this.cd = 0; this.seguidos = 0; this.rec = null; this.kickT = 9; this.flashT = 0; this.zoomAtual = 1; this.fovBase = 0;
+    this.mira = 0; this.cd = 0; this.seguidos = 0; this.rec = null; this.kickT = 9; this.recPend = 0; this.recRef = 0; this.recT = 9; this.camK = 0; this.kickK = null; this.flashT = 0; this.zoomAtual = 1; this.fovBase = 0;
     this.dest = new Map(); this.destT = 0; this._prev = false; this._skey = ''; this._s = null;
     this.contagem = { tiros: 0, projeteis: 0, acertosZumbi: 0, acertosPeca: 0, atravessou: 0, recargas: 0, balasRecarregadas: 0, devolvidas: 0, vazia: 0 };
     this.ultimoTiro = null; this.pegada = null;
@@ -59,7 +72,7 @@ export class ArmaFogo {
   entrada() { const I = this.inv; if (!I || !this.uid) return null; for (const e of I.slots) if (e && e.uid === this.uid) { if (!e.a) e.a = normArma(e.id).a; return e; } return null; }
   _entradaUid(u) { const I = this.inv; if (!I || !u) return null; for (const e of I.slots) if (e && e.uid === u) return e; return null; }
   armaId() { const e = this.entrada(); return e ? armaDoItem(e.id) : null; }
-  equipar(uid) { if (uid !== this.uid) { this.uid = uid; this.rec = null; this.mira = 0; this.seguidos = 0; this._prev = true; } }
+  equipar(uid) { if (uid !== this.uid) { this.uid = uid; this.rec = null; this.coro = null; this.destrava = null; this.tiroT = 9; const e2 = this.entrada(); this.travado = !!(e2 && e2.a.n <= 0 && CURSO_SLIDE(armaDoItem(e2.id))); this.mira = 0; this.seguidos = 0; this._prev = true; } }
   // status com o tipo CARREGADO (o que sai no tiro); cache pela configuração
   status(e = this.entrada()) {
     if (!e) return null; const a = e.a, k = e.id + '|' + JSON.stringify(a.cfg) + '|' + a.t;
@@ -76,8 +89,9 @@ export class ArmaFogo {
   // ---------------------------------------------------------------- por quadro (Player.late), só com a arma de fogo na mão
   late(dt, inp, cam) {
     const P = this.P, e = this.entrada();
-    this.cd -= dt; this.kickT = (this.kickT ?? 9) + dt;
+    this.cd -= dt; this.kickT = (this.kickT ?? 9) + dt; if (this.jolt) this.jolt.t += dt; this.tiroT = (this.tiroT ?? 9) + dt;
     if (this.pos && (this.pos.t += dt) >= this.pos.dur) this.pos = null;
+    if (this.travado && e && e.a.n > 0) this.travado = false; // maos-v24 (v26): com bala na arma o ferrolho não fica preso
     if (this.flashT > 0) { this.flashT -= dt; if (this.flashT <= 0) this.flash.visible = false; }
     const pressed = inp.attack && !this._prev; this._prev = inp.attack;
     if (!e || P.dead) { this._mirar(dt, false, null); return; }
@@ -90,20 +104,32 @@ export class ArmaFogo {
       else this._recarga(dt, e);
     }
     this._mirar(dt, !!inp.aim && !this.rec && !trocando && !P.running, s);
-    if (!inp.attack) this.seguidos = Math.max(0, this.seguidos - dt * 8);
+    // maos-v24: o cone da rajada fecha com o tempo (rajadaFecha = taxa exponencial /s, depois de 0,12 s sem atirar) e a mira volta parte da subida
+    // (recuoVolta) sozinha; o que o jogador já puxou para baixo conta como compensado (não volta duas vezes)
+    this.recT += dt;
+    if (this.recT > 0.12) this.seguidos *= Math.exp(-dt * (s.rajadaFecha ?? 3)); // cai pela metade a cada ln2/rajadaFecha s
+    this._voltaRecuo(dt);
     const quer = s.modo === 'auto' ? inp.attack : pressed;
     if (quer && this.cd <= 0 && !this.rec && !trocando) {
-      if (e.a.n <= 0) {
-        this.cd = 0.3; this.contagem.vazia++; this.g.audio.empty();
-        if (this.reserva(e) > 0 || e.a.m !== e.a.t) this.recarregar(); else this.g.toast('Sem munição ' + (CALIBRES[s.calibre]?.nome || ''), 1.4);
-      } else this._disparar(e, s, cam);
+      if (e.a.n <= 0) { // maos-v25: arma vazia → clique seco + CORONHADA (golpe com a arma); recarregar fica só no botão de recarga
+        this.contagem.vazia++; this.g.audio.empty(); this._coronhada(s);
+        if (!this._avisoVazia) { this._avisoVazia = true; this.g.toast(this.reserva(e) > 0 || e.a.m !== e.a.t ? 'Sem balas: R recarrega · atirar = coronhada' : 'Sem munição ' + (CALIBRES[s.calibre]?.nome || '') + ' · atirar = coronhada', 1.8); }
+      } else if (e.a.eng) { this.cd = 0.35; if (!this.g.audio.acao?.('engasgo', 0.9)) this.g.audio.empty(); this.g.toast('Arma engasgada: recarregue (R) para destravar', 1.6); }
+      else if (!this.destrava && Math.random() < chanceEngasgo(s, e.a.g)) { // maos-v24: engasgou (só com desgaste alto); a bala fica na arma
+        e.a.eng = 1; this.engasgos++; this.cd = 0.35; if (!this.g.audio.acao?.('engasgo', 0.9)) this.g.audio.empty(); this.g.toast('Arma engasgou! Recarregue (R) para destravar', 2);
+      } else if (!this.destrava) this._disparar(e, s, cam);
     }
+    // maos-v24: destravar (~1 s: puxa o ferrolho/bate no pente); trocar de arma cancela (o engasgo continua no item)
+    if (e.a.n > 0) this._avisoVazia = false;
+    if (this.coro) this._coronhadaPasso(dt);
+    if (this.destrava && (this.destrava.t += dt) >= this.destrava.dur) { const ed = this.entrada(); if (ed && ed.uid === this.destrava.uid) { delete ed.a.eng; this.g.toast('Arma destravada', 1); } this.destrava = null; }
+    if (this.caps) { for (let i = this.ejeta.length - 1; i >= 0; i--) if ((this.ejeta[i].t -= dt) <= 0) { const j = this.ejeta.splice(i, 1)[0]; this._ejeta(j.cal, j.n, j.cai); } this.caps.update(dt); }
     if (this.destT > 0) { this.destT -= dt; if (this.destT <= 0) this._aplicarDestruicao(); }
   }
 
   _mirar(dt, quer, s) {
     const tm = s ? Math.max(0.08, s.tempoMira) : 0.2;
-    this.mira = Math.max(0, Math.min(1, this.mira + (quer ? dt / tm : -dt / (tm * 0.7))));
+    this.mira = Math.max(0, Math.min(1, this.mira + (quer ? dt / tm : -dt / tm))); // maos-v24: soltar na mesma velocidade de mirar (antes 30% mais rápido: a mão saltava)
   }
   // zoom da câmera do mundo (chamado pelo Player depois da câmera): fov base vem da Visão (aplicarFov) e é guardado sem zoom
   zoom(cam, s) {
@@ -121,6 +147,11 @@ export class ArmaFogo {
   _disparar(e, s, cam) {
     const P = this.P, G = this.g;
     e.a.n--; this.cd = s.intervalo; this.contagem.tiros++; P.golpes = (P.golpes || 0) + 1;
+    e.a.g = Math.min(1, (e.a.g || 0) + (s.desgaste || 0)); // maos-v24: desgaste por tiro
+    { const mc = MECANISMO[armaDoItem(e.id)]; // maos-v24: cápsula — semi/auto no tiro; bomba/ferrolho na ação; revólver/dupla na recarga
+      if (!mc) this.ejeta.push({ t: 0.012, cal: s.calibre, n: 1 }); else if ((mc === 'bomba' || mc === 'ferrolho') && e.a.n > 0) this.ejeta.push({ t: 0.32, cal: s.calibre, n: 1 });
+      this.tiroT = 0; if (!mc && e.a.n <= 0 && CURSO_SLIDE(armaDoItem(e.id))) { this.travado = true; setTimeout(() => G.audio.acao?.('trava', 0.7), 60); } // maos-v24 (v26): peças do tiro (armas_anim._mecanica); pistola vazia: ferrolho preso aberto
+      this.disparosArma = (this.disparosArma || 0) + 1; }
     if (s.modo === 'dupla' && e.a.n % 2 === 1) this.cd = 0.12; // cano duplo: o 2º tiro sai logo
     const movendo = P.moving, correndo = P.running, mirando = this.mira > 0.7;
     const disp = this.semDispersao ? 0 : dispersaoAtual(s, { mirando, movendo, correndo, tirosSeguidos: Math.floor(this.seguidos) }); // semDispersao: só testes
@@ -139,13 +170,20 @@ export class ArmaFogo {
     if (s.modo !== 'auto') this._aplicarDestruicao(); else if (this.destT <= 0) this.destT = 0.15; // orçamento da destruição no automático (soma o dano, aplica a cada 0,15 s)
     // barulho atrai zumbis (mesmo evento de antes; raio = barulho da arma montada, silenciador reduz)
     G.noise(cam.position, s.barulho);
-    G.audio.shot(Math.max(0.22, Math.min(1.4, s.barulho / 100)));
+    G.audio.shot(Math.max(0.22, Math.min(1.4, s.barulho / 100)), { cal: s.calibre, amb: this._ambiente(cam.position), arma: armaDoItem(e.id) }); // maos-v24: som por calibre e ambiente
     // recuo: a mira sobe (e vai um pouco para o lado); mirando com coronha segura melhor
-    const kr = (0.75 + 0.25 * Math.random()) * (1 - 0.35 * ss(this.mira));
-    P.tPitch = Math.min(1.5, P.tPitch + s.recuo * D2R * kr); P.tYaw += (Math.random() - 0.5) * 2 * s.recuoLateral * D2R * kr;
-    const mec = MECANISMO[armaDoItem(e.id)]; if ((mec === 'bomba' || mec === 'ferrolho') && e.a.n > 0) this.pos = { tipo: 'ciclar', t: -0.08, dur: Math.min(0.75, s.intervalo * 0.85) }; // bombada / ferrolho depois do tiro
-    this.kickT = 0; this.kickRol = (Math.random() - 0.5) * 0.04; G.shake(Math.min(0.08, 0.006 * s.recuo));
-    if (s.clarao > 0.05) { this.flash.visible = true; this.flashT = 0.05; this.flash.scale.setScalar(0.6 + 0.6 * s.clarao); this.flash.rotation.z = Math.random() * 3; }
+    // maos-v24: sobe X graus por tiro (recuo, × recuoMira mirando), um pouco mais a cada tiro seguido da rajada; parte volta sozinha
+    const kr = (0.85 + 0.3 * Math.random()) * (1 - (1 - (s.recuoMira ?? 0.65)) * ss(this.mira)) * (1 + 0.06 * Math.min(8, this.seguidos - 1));
+    const sobe = Math.min(1.5 - P.tPitch, s.recuo * D2R * kr);
+    P.tPitch += sobe; P.tYaw += (Math.random() - 0.5) * 2 * s.recuoLateral * D2R * kr;
+    this.recPend += Math.max(0, sobe) * (s.recuoVolta ?? 0.6); this.recRef = P.tPitch; this.recT = 0;
+    this.ultimoRecuo = sobe;
+    const mec = MECANISMO[armaDoItem(e.id)]; if ((mec === 'bomba' || mec === 'ferrolho') && e.a.n > 0) this.pos = { tipo: 'ciclar', t: -0.08, dur: Math.min(0.75, s.intervalo * 0.85) }; if ((mec === 'bomba' || mec === 'ferrolho') && e.a.n > 0) setTimeout(() => G.audio.acao?.(mec), 220); // bombada / ferrolho depois do tiro
+    this.kickT = 0; this.kickRol = (Math.random() - 0.5) * 0.04; G.shake(Math.min(0.06, 0.004 * s.recuo));
+    // coice na tela (mãos/arma) proporcional ao recuo desta montagem (compensador/coronha reduzem) e câmera subindo um pouco (só visual)
+    const base = ARMAS[s.arma]?.recuo || s.recuo, kc = s.recuo / base, co = s.coice || [0.04, 0.02, 0.15, 11];
+    this.kickK = { tras: co[0] * kc, sobe: co[1] * kc, gira: co[2] * kc, volta: co[3] }; this.camK = Math.min(2.5, 0.22 * s.recuo) * D2R * (1 - 0.4 * ss(this.mira));
+    if (s.clarao > 0.05) { this._sorteiaClarao(s.classe, s.modo); if (s.modo === 'dupla') this.flash.position.x = (this.flashX || 0) + (e.a.n % 2 ? 0.0065 : -0.0065); /* v26b: clarão no cano que atirou */ this.flash.visible = true; this.flashT = 0.05; this.flash.scale.setScalar(0.6 + 0.6 * s.clarao); this.flash.rotation.z = Math.random() * 3; }
     this.ultimoTiro = { disp, projeteis: s.projeteis, barulho: s.barulho, ...rel, t: G.time };
     G.invUI?.salvarDepois?.(); G.hudWeapon();
   }
@@ -253,20 +291,40 @@ export class ArmaFogo {
     if (n <= 0) return; const got = this.inv.add(item, n); const resto = n - got; this.contagem.devolvidas += n;
     if (resto > 0) { const P = this.P; this.g.invUI.world.spawn(item, resto, P.pos.x + 0.4, 0, P.pos.z + 0.4); this.g.toast('Mochila cheia: balas no chão', 1.6); }
   }
+  // maos-v25: CORONHADA — golpe curto com a arma vazia, pelo mesmo sistema de golpe do taco (player._hit), com menos dano e alcance.
+  // Tempos (ref. 06/09 só no ritmo): prepara 0,14 s, golpe até 0,22 s (acerto), segura 0,06 s, volta até 0,72 s. Recarregar cancela.
+  _coronhada(s) { const longa = LONGA(s.classe); this.coro = { t: 0, dur: 0.72, longa, feito: false }; this.cd = 0.72; this.mira = 0; this.contagem.coronhadas = (this.contagem.coronhadas || 0) + 1;
+    const A = this.g.audio; if (A.noise && A.ctx) A.noise(0.16, 700, 0.9, 0.18, 'bandpass', 0.06, 1, A.arma || A.master); } // vento do golpe
+  _coronhadaPasso(dt) { const c = this.coro; c.t += dt;
+    if (!c.feito && c.t >= 0.2) { c.feito = true; const W = c.longa ? CORONHA.longa : CORONHA.curta, P = this.P;
+      const alvo = P._hit ? P._hit(W) : null; c.alvo = alvo || null; this.contagem.coronhadaAcertos = (this.contagem.coronhadaAcertos || 0) + (alvo ? 1 : 0);
+      if (alvo) { this.g.audio.acao?.('coronhada', 0.95); this.jolt = { t: 0, k: [-1.6, 1.2, -2.5] }; } else this.jolt = { t: 0, k: [-0.6, 0.4, -1] }; }
+    if (c.t >= c.dur) this.coro = null; }
+  // curva da coronhada (0..1 por fase): prep, golpe, segura, volta — usada na pose
+  coronhadaK() { const c = this.coro; if (!c) return null; const t = c.t;
+    const prep = t < 0.14 ? ss(t / 0.14) : 1, golpe = t < 0.14 ? 0 : t < 0.22 ? ss((t - 0.14) / 0.08) : 1, volta = t < 0.28 ? 0 : ss((t - 0.28) / 0.44);
+    return { prep: prep * (1 - volta), golpe: golpe * (1 - volta), longa: c.longa }; }
   recarregar() {
+    if (this.coro) this.coro = null; // v25: recarregar no meio da coronhada cancela o golpe
     const e = this.entrada(); if (!e || this.rec || this.P.dead) return false;
+    if (e.a.eng) { if (!this.destrava) { const mec = MECANISMO[armaDoItem(e.id)]; this.destrava = { t: 0, dur: 1.0, uid: e.uid }; this.mira = 0;
+      this.pos = { tipo: 'ciclar', t: 0, dur: 0.9 }; setTimeout(() => { if (!this.g.audio.acao?.('destravar')) this.g.audio.acao?.(mec === 'bomba' ? 'bomba' : 'ferrolho'); }, 350); if (mec !== 'tambor' && mec !== 'dupla') this.ejeta.push({ t: 0.45, cal: this.status(e).calibre, n: 1 }); }
+      return true; }
     const id = armaDoItem(e.id), a = e.a, sNovo = statusFinal(id, { ...a.cfg, municao: a.m }), item = itemMunicao(e.id, a.m), tem = this.inv.count(item);
     if (a.m === a.t && a.n >= sNovo.capacidade) { this.g.toast('Arma carregada', 1); return false; }
     if (tem <= 0 && a.m === a.t) { this.g.toast('Sem ' + ITEMS[item].name, 1.4); return false; }
+    { const mc = MECANISMO[id], gastas = sNovo.capacidade - a.n; // maos-v24: revólver/dupla: as cápsulas vazias caem ao abrir
+      if ((mc === 'tambor' || mc === 'dupla') && gastas > 0) this.ejeta.push({ t: mc === 'tambor' ? 0.55 : 0.4, cal: sNovo.calibre, n: gastas, cai: true }); }
     this.mira = 0;
     if (sNovo.recargaPorCartucho > 0) {
       // bala a bala: trocou o tipo → tira as balas do tipo antigo primeiro (voltam para a mochila)
       if (a.t !== a.m && a.n > 0) { this._devolver(itemMunicao(e.id, a.t), a.n); a.n = 0; }
       a.t = a.m; this.rec = { tipo: 'cartucho', t: -sNovo.recargaInicio, passo: sNovo.recargaPorCartucho, ini: sNovo.recargaInicio };
+      // v25: os sons de abrir/carregar/fechar saem da animação, no quadro do contato (armas_anim EVENTOS)
       this._contaAnim('cartucho'); this.pos = null; // armas-v2.1: a animação é da arma (armas_anim.js), as mãos seguem
     } else {
       const dur = tempoRecarga(sNovo, a.t === a.m ? a.n : 0, 1);
-      this.rec = { tipo: 'pente', t: 0, dur }; this.pos = null;
+      this.rec = { tipo: 'pente', t: 0, dur }; this.pos = null; // v25: sons do pente (sai/entra/ferrolho) no quadro do contato (armas_anim EVENTOS) // maos-v24: som do pente no meio da recarga
       this._contaAnim('recarregar');
     }
     this.contagem.recargas++; this.g.hudWeapon(); return true;
@@ -280,7 +338,7 @@ export class ArmaFogo {
       const inv = { [item0]: this.inv.count(item0), [item1]: this.inv.count(item1) };
       const res = recarregar({ arma: id, carregado: a.n, tipo: a.t }, { ...a.cfg, municao: a.m }, inv);
       for (const it of new Set([item0, item1])) { const d = (res.inv[it] || 0) - inv[it]; if (d > 0) this._devolver(it, d); else if (d < 0) this.inv.take(it, -d); }
-      a.n = res.estado.carregado; a.t = res.estado.tipo; this.contagem.balasRecarregadas += res.colocados;
+      a.n = res.estado.carregado; a.t = res.estado.tipo; this.contagem.balasRecarregadas += res.colocados; if (a.n > 0) this.travado = false; // o ferrolho solta no fim da recarga
       this.rec = null; this._fim();
       return;
     }
@@ -295,8 +353,15 @@ export class ArmaFogo {
     }
   }
   _fim() { this.g.invUI?.save(); this.g.hudWeapon(); }
+  // v27: escolhe a imagem do clarão pelo tipo da arma (a/b ao acaso); sem textura carregada fica a cor sólida
+  _sorteiaClarao(cls, modo) { const C = this._clarao; if (!C) return;
+    const t = cls === 'escopeta' ? 'escopeta' : (cls === 'fuzil' || cls === 'carabina') ? 'fuzil' : 'pistola', ab = Math.random() < 0.5 ? 'a' : 'b';
+    const mf = C.mats[t + '_frente_' + ab], ml = C.mats[t + '_lado_' + ab];
+    if (mf && mf.visible) C.fr.material = mf; if (ml && ml.visible) { C.l1.material = ml; C.l2.material = ml; }
+    const L = t === 'pistola' ? 1 : 1.35; C.l1.scale.set(L, 1, 1); C.l2.scale.set(L, 1, 1); } // chama de fuzil/escopeta mais comprida
   // armas-v2.1: fim da bala a bala: fecha a arma (bombada na escopeta, tambor, canos, ferrolho)
-  _fechar(e) { const mec = MECANISMO[armaDoItem(e.id)]; this.pos = { tipo: 'fechar', t: 0, dur: mec === 'bomba' ? 0.7 : mec === 'ferrolho' ? 0.6 : 0.5 }; }
+  _fechar(e) { const mec = MECANISMO[armaDoItem(e.id)]; const A = this.g.audio; // v27: tambor fecha e gira; canos da dupla fecham
+    this.pos = { tipo: 'fechar', t: 0, dur: mec === 'bomba' ? 0.7 : mec === 'ferrolho' ? 0.6 : 0.5 }; }
   _contaAnim(n) { const M = this.P.maos; if (M) M.contagem[n] = (M.contagem[n] || 0) + 1; } // quantas animações de recarga tocaram (testes)
   // estado da animação da arma neste quadro (testes: animTeste = { tipo, u, n })
   _estadoAnim(mt) {
@@ -341,7 +406,7 @@ export class ArmaFogo {
     for (const c of m.grupo.children) { c.frustumCulled = false; c.castShadow = false; c.receiveShadow = false; }
     this.raiz.add(m.grupo);
     if (this.flash.parent) this.flash.parent.remove(this.flash);
-    if (enc.boca) { this.flash.position.copy(enc.boca.position).add(m.grupo.position); this.flash.position.z -= 0.03; }
+    if (enc.boca) { this.flash.position.copy(enc.boca.position).add(m.grupo.position); this.flash.position.z -= 0.005; this.flashX = this.flash.position.x; } // v27: a boca do cano é a borda das imagens de lado
     this.raiz.add(this.flash);
     const A = ARMAS[m.id], cls = A.classe;
     // linha de visada (no espaço do grupo da arma): encaixe 'mira' + altura da mira montada (ou da alça de mira da arma)
@@ -384,14 +449,26 @@ export class ArmaFogo {
       p.lerp(_hv2.set(-v.x + bobX * 0.15, -v.y - bobY * 0.15, -oz - v.z), k); q.slerp(_hq.identity(), k); }
     // tiro: coice curto (para trás e cano para cima), volta suave (kickEnv)
     const curta = !LONGA(cls);
-    if (kk > 0) { p.z += (curta ? 0.04 : 0.05) * kk * (1 - 0.5 * k); p.y += 0.006 * kk; _hq.setFromAxisAngle(_hv3.set(1, 0, 0), (curta ? 0.22 : 0.06) * kk * (1 - 0.6 * k) + (this.kickRol || 0) * kk); q.premultiply(_hq); }
+    // maos-v24: por arma (coice dos dados): para trás e para cima, cano girando para cima em volta do PUNHO (a mão vai junto); mirando, menos
+    if (kk > 0) { const C = this.kickK || { tras: curta ? 0.04 : 0.05, sobe: 0.006, gira: curta ? 0.22 : 0.06 };
+      const gD = mt ? _hv3.setFromMatrixPosition(_hm.fromArray(mt.dados.D.G)) : _hv3.set(0, 0, 0), piv = _hv2.copy(gD).applyQuaternion(q).add(p);
+      _hq.setFromAxisAngle(_hv4.set(1, 0, 0), C.gira * kk * (1 - 0.5 * k) + (this.kickRol || 0) * kk); q.premultiply(_hq);
+      p.copy(piv).sub(gD.applyQuaternion(q)); p.z += C.tras * kk * (1 - 0.45 * k); p.y += C.sobe * kk * (1 - 0.4 * k); }
     // guardar/sacar (maos.baixa) e animações da arma (recarga, ferrolho, bomba…): deslocamento + giro no espaço da câmera
     const b = M ? M.baixa : 0;
     if (b > 0) { p.x += 0.05 * b; p.y -= 0.3 * b; p.z += 0.09 * b; _hq.setFromEuler(_he.set(-0.85 * b, -0.2 * b, -0.35 * b, 'XYZ')); q.premultiply(_hq); }
     if (this.dbg) { p.x += this.dbg[0] || 0; p.y += this.dbg[1] || 0; p.z += this.dbg[2] || 0; _hq.setFromEuler(_he.set(this.dbg[3] || 0, this.dbg[4] || 0, this.dbg[5] || 0, 'XYZ')); q.premultiply(_hq); } // ajuste/fotos de teste
+    // maos-v25: coronhada — curta: a arma recua e sobe (prepara) e vai à frente com a coronha/punho na frente (cano para baixo);
+    // longa: recolhe para o peito e empurra para a frente girando a coronha para fora. Gira em volta do punho (a mão vai junto)
+    { const C = this.coronhadaK(); if (M) M.soltaE = C && !C.longa ? Math.max(C.prep, C.golpe) : 0; // curta: golpe com uma mão só (a esquerda solta)
+      if (C && mt) { const gD = _hv3.setFromMatrixPosition(_hm.fromArray(mt.dados.D.G)), piv = _hv2.copy(gD).applyQuaternion(q).add(p);
+      const kd = mt.id === 'escopeta_dupla' ? 0.2 : 1, a = C.prep * kd, L = C.longa, b = C.golpe * kd; // dupla: já perto do limite do pulso no quadril
+      _hq.setFromEuler(_he.set((L ? -0.1 : 0.3) * a + (L ? 0.16 : -0.5) * b, (L ? 0.1 : 0.12) * a, (L ? -0.06 : -0.15) * a + (L ? 0.04 : 0.12) * b, 'XYZ')); q.premultiply(_hq); // limites do pulso (articulacoes.mjs): giro menor, mais deslocamento
+      p.copy(piv).sub(gD.applyQuaternion(q)); p.z += (L ? 0.08 : 0.06) * a - (L ? 0.09 : 0.2) * b; p.y += 0.04 * a - 0.05 * b; p.x += (L ? -0.05 : -0.03) * a + 0.01 * b; } }
     // armas-v2.1: animação da arma (recarga, bombada, ferrolho…): inclina a arma, move as peças e diz onde as mãos vão (maos.fogoMaos)
     this.anim.quadro(this, mt, mt ? this._estadoAnim(mt) : null, p, q, M, this.raiz);
     if (M) M.fogoMaos = this.anim.saida;
+    for (const e of this.anim.saida.ev) { this.g.audio?.acao?.(e.som, e.vol || 0.85); if (e.k[0] || e.k[1] || e.k[2]) this.jolt = { t: 0, k: e.k }; } // maos-v25: contato da recarga → som no mesmo quadro + tranco
     m.position.copy(p);
     // luneta: com a mira quase toda, o desenho da luneta cobre a tela (CSS) e a arma/mãos somem
     const lun = !!(mt && mt.miraAc === 'luneta_4x' && this.mira > 0.6); // armas-v2.1: troca cedo, com a arma ainda longe do olho (sem mão borrada)
@@ -415,8 +492,44 @@ export class ArmaFogo {
     const o = Q.ombros, om = { D: new THREE.Vector3(o.D[0] * kx, o.D[1], o.D[2]), E: new THREE.Vector3(o.E[0] * kx, o.E[1], o.E[2]) };
     const h = { kx, p, q, ombros: om }; if (!this.qTeste) mt._h = h; return h;
   }
-  // coice: sobe em 25 ms e volta em ~0,25 s (exponencial); kick = 1 no tiro
-  kickEnv() { const t = this.kickT ?? 9; return t < 0.025 ? t / 0.025 : Math.exp(-(t - 0.025) * 13); }
+  // coice: sobe em 25 ms (forte e rápido) e volta suave (exponencial; 'volta' da arma: pistola rápida, escopeta/fuzil mais lenta); kick = 1 no tiro
+  kickEnv() { const t = this.kickT ?? 9, v = this.kickK ? this.kickK.volta : 13; return t < 0.025 ? t / 0.025 : Math.exp(-(t - 0.025) * v); }
+  // maos-v24: ambiente do som do tiro — 'dentro' (teto a até 5 m e paredes a até 7 m em pelo menos 2 de 4 lados) ou 'rua'. 5 raios,
+  // guardado por 0,5 s (rajada não refaz)
+  _ambiente(o) {
+    const G = this.g, now = G.time || 0; if (this._amb && now - this._amb.t < 0.5 && this._amb.p.distanceToSquared(o) < 1) return this._amb.v;
+    let v = 'rua';
+    try { const R = this.P.R, rw = G.rw, raio = (dx, dy, dz, max) => { const h = rw.castRay(new R.Ray({ x: o.x, y: o.y, z: o.z }, { x: dx, y: dy, z: dz }), max, true, undefined, undefined, this.P.col); return !!h; };
+      if (rw && R && raio(0, 1, 0, 5)) { let n = 0; for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (raio(dx, 0, dz, 7)) n++; if (n >= 2) v = 'dentro'; } } catch (e) { v = 'rua'; }
+    this._amb = { t: now, p: o.clone(), v }; return v;
+  }
+  // maos-v24: solta n cápsulas pela janela de ejeção (nó 'ejecao' do modelo, se houver; senão: lado direito, em cima, atrás da boca) para a
+  // direita/cima/trás no mundo; cai = só caem (revólver/dupla abertos)
+  _ejeta(cal, n = 1, cai = false) {
+    const mt = this.mont, cam = this.g.camera; if (!this.caps || !mt || !cam) return;
+    const enc = mt.encaixes || {}, b = enc.boca ? enc.boca.position : _hv4.set(0, 0, -0.15);
+    const loc = enc.ejecao ? enc.ejecao.position.clone() : new THREE.Vector3(0.012, b.y + 0.012, b.z * 0.3);
+    mt.grupo.updateWorldMatrix(true, false); const p = loc.applyMatrix4(mt.grupo.matrixWorld);
+    this.caps.piso = this._amb && this._amb.v === 'dentro' ? 'piso' : 'asfalto'; // v27: som da cápsula pelo ambiente do último tiro
+    const q = cam.quaternion, chao = this.P.eye ? this.P.eye.y - 0.86 : cam.position.y - 1.58; // corpo do jogador: centro 0,86 m acima do chão
+    for (let i = 0; i < n; i++) {
+      const d = cai ? new THREE.Vector3((Math.random() - 0.5) * 0.3, -1, 0.2).normalize() : new THREE.Vector3(0.85, 0.45 + Math.random() * 0.2, 0.25).normalize();
+      d.applyQuaternion(q); this.caps.ejeta(p.clone().add(new THREE.Vector3((i - n / 2) * 0.004, 0, 0).applyQuaternion(q)), d, cal, chao, null);
+    }
+  }
+  // maos-v24: volta parcial da mira depois do tiro (ver _disparar)
+  _voltaRecuo(dt) {
+    if (this.recPend <= 0) return; const P = this.P;
+    const desceu = this.recRef - P.tPitch; if (desceu > 0) this.recPend = Math.max(0, this.recPend - desceu); // o jogador já compensou
+    if (this.recT > 0.1 && this.recPend > 0) { const r = this.recPend * (1 - Math.exp(-dt * 7)) + Math.min(this.recPend, 0.0004); P.tPitch -= r; this.recPend -= r; }
+    this.recRef = P.tPitch;
+  }
+  // maos-v24: câmera sobe um pouco no tiro (só a imagem; a mira de verdade é tPitch). Chamado depois da câmera do jogador
+  camKick(cam) { const k = this.camK * this.kickEnv(); if (k > 1e-5) cam.rotation.x += k;
+    const j = this.joltEnv(); if (j > 1e-4) { cam.rotation.x += this.jolt.k[0] * D2R * j; cam.rotation.z += this.jolt.k[1] * D2R * j; } }
+  // maos-v25: tranco de câmera da recarga (1–2°, rolagem) e soco de FOV da arma (graus; a câmera da arma tem FOV fixo 65°): sobe em 30 ms, volta em ~0,15 s
+  joltEnv() { const J = this.jolt; if (!J) return 0; const t = J.t; return t < 0.03 ? t / 0.03 : Math.exp(-(t - 0.03) * 14); }
+  fovSoco() { const j = this.joltEnv(); return j > 1e-4 ? this.jolt.k[2] * j : 0; }
   estado() {
     const e = this.entrada(), s = e && this.status(e);
     return { uid: this.uid, item: e ? e.id : null, arma: e ? armaDoItem(e.id) : null, n: e ? e.a.n : 0, cap: s ? s.capacidade : 0, t: e ? e.a.t : null, m: e ? e.a.m : null,

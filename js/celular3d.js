@@ -9,6 +9,7 @@
 // Sem marca: corpo prata liso, sem logo/nome; câmera de pontinho na tela e alto-falante na borda de cima.
 import * as THREE from 'three';
 import { PEGADA_CELULAR } from './celular_pegada.js';
+import { ATM } from './atmos.js';
 
 // fundo com o celular aberto: 'leve' = mundo levemente borrado (PADRÃO desde a mapa-v3; o borrão é um elemento entre o canvas do jogo e
 // a HUD, com um furo em volta do celular e das mãos) · 'nenhum' = mundo nítido
@@ -49,6 +50,8 @@ function _misturaF(out, a, b, t) { for (let i = 0; i < 60; i += 4) { const sg = 
 export const TROCA_S = 0.38;
 // mão esquerda solta (andando): desce e vai um pouco para a frente/centro, saindo de baixo da vista (m, na câmera)
 export const BAIXA_E = [0.05, -0.24, 0.06];
+// maos-v23: largura (px CSS) da borda suave do canvas HD
+export const HD_BORDA = 14;
 const VAZIO = Object.freeze({});
 const ss = (t) => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -86,7 +89,12 @@ export class Celular3D {
     this.vidroW = gw; this.vidroH = gh; this.vidroZ = prof / 2 + D.bev + 0.00012;
     this.tex = new THREE.CanvasTexture(tela.cv); this.tex.colorSpace = THREE.SRGBColorSpace; this.tex.anisotropy = 4;
     this.tex.minFilter = THREE.LinearMipmapLinearFilter; this.tex.generateMipmaps = true;
-    this.vidro = new THREE.Mesh(gV, new THREE.MeshBasicMaterial({ map: this.tex, toneMapped: false }));
+    // maos-v23: a tela tem LUZ PRÓPRIA — sem tom (toneMapped), sem névoa e sem a gradação de cor do jogo (atmos.js põe a gradação, com a
+    // vinheta, no fim de todo material, dentro do trecho da névoa): o vidro mostra a textura como ela é, igual de dia e de noite
+    const matV = new THREE.MeshBasicMaterial({ map: this.tex, toneMapped: false, fog: false });
+    matV.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', ''); };
+    matV.customProgramCacheKey = () => 'pz_vidro_cel';
+    this.vidro = new THREE.Mesh(gV, matV);
     this.tel.add(this.vidro);
     this.tri = [gCorpo, gB, gV].reduce((t, g) => t + (g.index ? g.index.count : g.attributes.position.count) / 3, 0) + 24;
     this.raiz.traverse(o => o.layers.set(1)); // desenhado só no canvas HD (ver _hd)
@@ -141,6 +149,8 @@ export class Celular3D {
     E.p.x += BAIXA_E[0]; E.p.y += BAIXA_E[1]; E.p.z += BAIXA_E[2];
     if (wE > 0.0005) { this._punho(C.duas.HiE, T.p, T.q); E.p.lerp(T.p, wE); E.q.slerp(T.q, wE);
       if (fq) { _misturaF(T.f2, C.duas.q, C.duasT.q, ladoE ? tq : 0); _misturaF(E.f, E.f, T.f2, wE); } }
+    D.livre = 0; E.livre = Math.min(1, 2 * (1 - wE)); D.cabo = E.cabo = null; // maos-v24: a esquerda chegando segue com o pulso limitado até a metade do caminho
+    // maos-v23: as mãos no aparelho não giram no pulso (o aparelho é rígido); a solta sim
     if (M.v3) { M._braco3('D', M._S.D, D); M._braco3('E', M._S.E, E); } else { M._braco('D', M._S.D, D); M._braco('E', M._S.E, E); }
     for (const b of M.ossosList) b.updateMatrix();
   }
@@ -177,6 +187,10 @@ export class Celular3D {
       try {
         const cv = this.cvHD = document.createElement('canvas'); cv.id = 'celHD';
         cv.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;pointer-events:none;z-index:1';
+        // maos-v23: borda SUAVE (HD_BORDA px): o canvas HD some aos poucos nas 4 bordas e por baixo aparece a mesma mão no canvas do jogo
+        // (sem retângulo nítido). A caixa (caixaHDCliente) já tem HD_BORDA a mais de cada lado: o aparelho nunca cai na faixa que some.
+        const b = HD_BORDA + 'px', g = (d) => `linear-gradient(${d},transparent,#000 ${b},#000 calc(100% - ${b}),transparent)`, mk = `${g('to right')},${g('to bottom')}`;
+        cv.style.webkitMaskImage = mk; cv.style.maskImage = mk; cv.style.webkitMaskComposite = 'source-in'; cv.style.maskComposite = 'intersect';
         const ref = document.getElementById('celVinheta') || G.renderer.domElement; ref.after(cv);
         this.rHD = new THREE.WebGLRenderer({ canvas: cv, alpha: true, antialias: !G.mobile, powerPreference: 'high-performance' });
         this.rHD.setClearColor(0x000000, 0); this.rHD.autoClear = true;
@@ -197,7 +211,11 @@ export class Celular3D {
     cam.fov = vc.fov; cam.near = vc.near; cam.far = vc.far; cam.aspect = vw / vh;
     cam.setViewOffset(vw * dpr, vh * dpr, x0 * dpr, y0 * dpr, wp, hp);
     cam.position.copy(G.camera.position); cam.quaternion.copy(G.camera.quaternion); cam.updateMatrixWorld();
-    this.rHD.render(G.vmScene, cam);
+    // maos-v23: vinheta da gradação (atmos.js) com as coordenadas da TELA INTEIRA: gl_FragCoord aqui é do canvas HD (pedaço da tela, em
+    // devicePixelRatio). Antes usava 1/(tamanho do canvas do jogo) com a origem no canto do canvas HD: o alto do canvas ficava preto
+    const B = ATM.gradeB, Dd = ATM.gradeD, bx = B.x, by = B.y;
+    B.x = 1 / (vw * dpr); B.y = 1 / (vh * dpr); Dd.x = x0 * dpr; Dd.y = (vh - y1) * dpr;
+    try { this.rHD.render(G.vmScene, cam); } finally { B.x = bx; B.y = by; Dd.x = 0; Dd.y = 0; }
     this.caixaHD = { x: x0, y: y0, w, h, dpr };
   }
   // caixa do canvas HD (px da página, [x0, y0, x1, y1] inteiros, presa na tela): aparelho + 22 % / 8 % + os DEDOS e POLEGARES que seguram
@@ -217,6 +235,7 @@ export class Celular3D {
         x0 = Math.min(x0, px - rp); y0 = Math.min(y0, py - rp); x1 = Math.max(x1, px + rp); y1 = Math.max(y1, py + rp);
       }
     }
+    x0 -= HD_BORDA; y0 -= HD_BORDA; x1 += HD_BORDA; y1 += HD_BORDA; // faixa da borda suave (ver _hd)
     return [Math.max(0, Math.floor(x0)), Math.max(0, Math.floor(y0)), Math.min(vw, Math.ceil(x1)), Math.min(vh, Math.ceil(y1))];
   }
   // retângulo (página) que cobre o aparelho, as duas mãos e os braços até os ombros: furo do borrão de fundo (o borrão nunca pega

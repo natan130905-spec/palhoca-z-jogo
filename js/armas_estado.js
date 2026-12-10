@@ -22,7 +22,10 @@ export function normArma(itemId, a) {
   const t = a && tipos.includes(a.t) ? a.t : 'comum', m = a && tipos.includes(a.m) ? a.m : t;
   const cap = statusFinal(id, { ...cfg, municao: t }).capacidade;
   let n = Math.max(0, Math.floor(+(a && a.n) || 0)); const excesso = Math.max(0, n - cap); n = Math.min(n, cap);
-  return { a: { cfg, n, t, m }, sobra, excesso, itemExcesso: excesso ? CALIBRES[ARMAS[id].calibre].municao[t] : null };
+  const out = { cfg, n, t, m };
+  // maos-v24: desgaste (g 0…1: gasta com os tiros; enferrujada = alto) e engasgo pendente (eng) — só gravados quando existem
+  if (a && +a.g > 0) out.g = Math.min(1, +a.g); if (a && a.eng) out.eng = 1;
+  return { a: out, sobra, excesso, itemExcesso: excesso ? CALIBRES[ARMAS[id].calibre].municao[t] : null };
 }
 // tamanho na grade (deitado): base da fase 1 + silenciador alarga (aumentaGrade)
 export function gradeArma(itemId, a) {

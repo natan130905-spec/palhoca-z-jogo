@@ -152,7 +152,8 @@ export function dispersaoAtual(s, e = {}) {
   let d = e.mirando ? s.dispersaoMira : s.dispersao;
   if (e.correndo) d *= 2.2; else if (e.movendo) d *= 1.5;
   if (e.agachado) d *= 0.8;
-  if (e.tirosSeguidos) d *= 1 + Math.min(1, e.tirosSeguidos * 0.06 * Math.max(0.3, s.recuo)); // tiro automático abre o cone
+  // rajada abre o cone (maos-v24: por arma — rajadaAbre por tiro seguido até rajadaMax; sem os campos, a regra antiga)
+  if (e.tirosSeguidos) d *= 1 + (s.rajadaAbre !== undefined ? Math.min(s.rajadaMax, e.tirosSeguidos * s.rajadaAbre) : Math.min(1, e.tirosSeguidos * 0.06 * Math.max(0.3, s.recuo)));
   return R3(d);
 }
 export function materialDaBala(nome) { const n = APELIDOS_MATERIAL[nome] || nome; return MATERIAIS_BALA[n] ? n : null; }

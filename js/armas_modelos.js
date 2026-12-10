@@ -12,19 +12,31 @@ import { ACESSORIOS, SLOTS, validarConfig } from './acessorios.js';
 
 export const ESCONDE = { pente: 'pente_padrao', coronha: 'coronha_padrao', cano: 'cano_padrao' }; // peça padrão que sai quando o slot recebe acessório
 export const ENCAIXES_EXTRA = ['boca', 'mao_direita', 'mao_esquerda'];
+export const MOVEIS = ['ferrolho', 'gatilho', 'cao', 'tambor', 'telha', 'canos']; // v26: peças móveis (nós com malha própria; faixas do índice em userData.faixas)
 
 export class ModelosArmas {
-  constructor(nivel = 'leve', base = 'models/armas/', { txt = false } = {}) {
-    this.nivel = nivel; this.base = base; this.txt = txt; this.loader = new GLTFLoader(); this.cache = new Map(); this.mats = new Map(); this.pedidos = [];
+  // maos-v24: material v25 (game/models/armas_v25, LEIA.md lá): Alto = .glb novo (cor + normal + ORM: oclusão/rugosidade/metal); Leve =
+  // mesma malha de armas/ com a cor nova (sombra das frestas pintada). Acessórios continuam em armas/. v25 = null volta ao material antigo.
+  // maos-v24 (v26): FORMA nova das 10 armas (game/models/armas_v26, LEIA.md lá): Alto e Leve dessa pasta, com peças móveis (nós com pivô:
+  // ferrolho, gatilho, cao, tambor, telha, canos) e pontos (ejecao, mira, cabo_mao_dir, apoio_mao_esq, carga). forma = null volta à v25.
+  constructor(nivel = 'leve', base = 'models/armas/', { txt = false, v25 = 'models/armas_v25/', forma = 'models/armas_v26/' } = {}) {
+    this.nivel = nivel; this.base = base; this.txt = txt; this.v25 = v25; this.forma = forma; this.loader = new GLTFLoader(); this.cache = new Map(); this.mats = new Map(); this.pedidos = [];
+  }
+  // de onde vem o arquivo e as imagens dele
+  _fonte(arq) {
+    if (this.forma && !arq.startsWith('acessorios_')) return { arq: this.forma, img: this.forma };
+    const arma = this.v25 && !arq.startsWith('acessorios_');
+    return { arq: arma && arq.includes('_alto.') ? this.v25 : this.base, img: arma ? this.v25 : this.base };
   }
   _carrega(arq) {
     if (!this.cache.has(arq)) {
       this.pedidos.push(arq);
+      const F = this._fonte(arq);
       const p = this.txt
-        ? fetch(this.base + arq + '.txt').then(r => { if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + arq + '.txt'); return r.text(); }).then(t => {
+        ? fetch(F.arq + arq + '.txt').then(r => { if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + arq + '.txt'); return r.text(); }).then(t => {
             const s = atob(t.trim()), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
-            return new Promise((ok, falha) => this.loader.parse(u.buffer, this.base, ok, falha)); })
-        : this.loader.loadAsync(this.base + arq);
+            return new Promise((ok, falha) => this.loader.parse(u.buffer, F.img, ok, falha)); })
+        : this.loader.loadAsync(F.arq + arq);
       const c = p.then(g => { g.scene.updateMatrixWorld(true); return g.scene; });
       c.catch(() => this.cache.delete(arq)); // falhou: deixa tentar de novo
       this.cache.set(arq, c);
@@ -35,13 +47,20 @@ export class ModelosArmas {
   liberar(id) {
     const arq = `${id}_${this.nivel}.glb`, c = this.cache.get(arq); if (!c) return; this.cache.delete(arq);
     c.then(cena => cena.traverse(o => { if (!o.isMesh) return; o.geometry.dispose(); const m = o.material;
-      for (const k of ['map', 'normalMap']) if (m[k]) m[k].dispose(); const l = this.mats.get(m); if (l) { l.dispose(); this.mats.delete(m); } m.dispose(); }), () => {});
+      const tx = new Set(); for (const k of ['map', 'normalMap', 'aoMap', 'roughnessMap', 'metalnessMap']) if (m[k]) tx.add(m[k]); for (const t of tx) t.dispose(); /* maos-v24: ORM (v25) também */ const l = this.mats.get(m); if (l) { l.dispose(); this.mats.delete(m); } this.pbr?.delete(m); m.dispose(); }), () => {});
   }
   // Leve: troca o PBR do .glb por Lambert com a mesma textura (igual ao resto do jogo no Leve)
   _material(m) {
-    if (this.nivel !== 'leve') return m;
+    if (this.nivel !== 'leve') { (this.pbr || (this.pbr = new Set())).add(m); if (this.env) { m.envMap = this.env; m.envMapIntensity = this.envK; m.needsUpdate = true; } return m; }
     if (!this.mats.has(m)) this.mats.set(m, new THREE.MeshLambertMaterial({ map: m.map, name: m.name }));
     return this.mats.get(m);
+  }
+  // maos-v24: reflexo do ambiente no metal (Alto; o Leve é Lambert): envMap pequeno (PMREM do RoomEnvironment, main.js) só nas armas —
+  // as mãos (pele aprovada) não mudam. k segue o dia (≈0,6 de dia, ≈0,18 à noite, + lanterna); chamado a cada quadro, só mexe se mudou
+  reflexo(env, k) {
+    if (!this.pbr || (env === this.env && Math.abs(k - (this.envK ?? -1)) < 0.005)) { this.env = env; this.envK = k; return; }
+    const novo = env !== this.env; this.env = env; this.envK = k;
+    for (const m of this.pbr) { m.envMap = env; m.envMapIntensity = k; if (novo) m.needsUpdate = true; }
   }
   arma(id) { return this._carrega(`${id}_${this.nivel}.glb`); }
   async acessorios() {
@@ -61,7 +80,8 @@ export class ModelosArmas {
     raiz.traverse(o => { if (!o.isMesh && o !== raiz) encaixes[o.name] = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld); });
     const escondidas = new Set(SLOTS.filter(s => cfg[s] && ESCONDE[s] && ACESSORIOS[cfg[s]].visivel).map(s => ESCONDE[s]));
     const slotDe = (n) => (Object.entries(ESCONDE).find(([, v]) => v === n) || [])[0]; // armas-v2.1: peça padrão → slot (o pente anima na recarga)
-    raiz.traverse(o => { if (o.isMesh && !escondidas.has(o.name)) partes.push({ geo: o.geometry, mat: o.material, matriz: new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), nome: o.name, slot: slotDe(o.name) }); });
+    raiz.traverse(o => { if (o.isMesh && !escondidas.has(o.name)) partes.push({ geo: o.geometry, mat: o.material, matriz: new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), nome: o.name, slot: slotDe(o.name) || (MOVEIS.includes(o.name) ? o.name : undefined) }); });
+    const pivos = {}; for (const p of partes) if (MOVEIS.includes(p.nome)) pivos[p.nome] = new THREE.Vector3().setFromMatrixPosition(p.matriz); // v26: pivô = origem do nó da peça
     for (const s of SLOTS) {
       const aid = cfg[s]; if (!aid) continue;
       if (!ACESSORIOS[aid].visivel) continue; // carregador rápido: só muda os números
@@ -70,7 +90,7 @@ export class ModelosArmas {
       if (!encaixes[s]) { avisos.push(`sem encaixe ${s} em ${id}`); continue; }
       partes.push({ geo: fonte.geometry, mat: fonte.material, matriz: encaixes[s].clone(), nome: aid, slot: s });
     }
-    const grupo = new THREE.Group(); grupo.name = `arma:${id}`;
+    const grupo = new THREE.Group(); grupo.name = `arma:${id}`; grupo.userData.pivos = pivos;
     let triangulos = 0;
     const tri = (g) => (g.index ? g.index.count : g.attributes.position.count) / 3;
     if (juntar) {

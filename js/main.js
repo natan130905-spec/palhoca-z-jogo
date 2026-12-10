@@ -28,6 +28,7 @@ import { Visao } from './visao.js';
 import { PisoVisual } from './piso.js';
 import { Maos } from './maos.js';
 import { ArmaFogo } from './armas_jogo.js';
+import { ObjetosMao } from './objetos_mao.js'; // maos-v24: taco, marreta e itens de mão v28
 import { IDS_ACESSORIOS } from './acessorios.js';
 import { MapaCelular } from './mapa_celular.js'; // mapa-v1: item Celular (app Mapa)
 
@@ -243,6 +244,12 @@ class Game {
     // Personagem V2/V3: braços e mãos (maos.js) na cena da arma; pele = a mesma do nariz; ombros da V1b passam a ser os destes braços
     this.player.maos = new Maos(this, level, this.player.vm); this.vmScene.add(this.player.maos.raiz); this.player.maos.imediato(this.player.w);
     this.player.fogo = new ArmaFogo(this, this.player, level); // armas-v2: arma de fogo equipada (modelo, tiro, mira, recarga)
+    // maos-v25: oclusão do áudio 3D — raio da câmera até a fonte só contra o cenário fixo (zumbis e objetos soltos não tapam o som)
+    this.audio.maxHrtf = this.Q.level === 0 ? 6 : 10; // v25: Leve = até 6 fontes HRTF (o resto em equalpower), demais = 10
+    { const R = RAPIER, rw = this.rw, cam = this.camera; this.audio.ocluido = (p) => { if (!R || !rw) return false; const o = cam.position, dx = p.x - o.x, dy = (p.y ?? o.y) - o.y, dz = p.z - o.z, d = Math.hypot(dx, dy, dz);
+      if (d < 1.5 || d > 80) return false; const h = rw.castRay(new R.Ray({ x: o.x, y: o.y, z: o.z }, { x: dx / d, y: dy / d, z: dz / d }), d - 0.6, true,
+        R.QueryFilterFlags.EXCLUDE_SENSORS | R.QueryFilterFlags.EXCLUDE_DYNAMIC | R.QueryFilterFlags.EXCLUDE_KINEMATIC, undefined, this.player.col); return !!h; }; }
+    try { this.player.objMao = new ObjetosMao(this.player, this.player.maos, level); } catch (e) { console.error('objetos v28', e); this.player.objMao = null; } // maos-v24 (v28)
     this.visao.corpo.aoMudarPele = (c) => this.player.maos.setPele(c);
     this.visao.nariz = $('narizSel').value === '1'; this.visao.desfoque = $('desfSel').value === '1'; this.visao.fovH = +$('fovSel').value || 90; this.visao.aplicarFov(); // menu = estado real (vale mesmo sem localStorage); escala-v1: campo de visão
     this.diretor = new DiretorArte(this, this.ajuste); // Diretor de Arte: mede a tela algumas vezes por minuto e ajusta pela memória de realismo
@@ -442,6 +449,16 @@ class Game {
     this.scene.fog.far = this.Q.viewDist * (0.62 + 0.38 * day) * (1 - W.dark * 0.25);
     atmosUpdate(this, el, day, dusk, W, this.scene.fog); // névoa de altura, brilho do sol na névoa, gradação de cor
     this.vmHemi.intensity = 0.35 + 1.1 * day + (this.player.light ? 0.6 : 0);
+    // maos-v24: reflexo do metal das armas (só Médio/Alto): o mesmo mapa do céu da cena (sky.js, já segue dia/noite) ou, se não houver,
+    // um PMREM do RoomEnvironment feito uma vez; intensidade ≈0,6 de dia, ≈0,18 à noite, + lanterna. Só nos materiais das armas (mãos não mudam)
+    const MA = this.player.fogo && this.player.fogo.modelos;
+    if (MA && MA.nivel !== 'leve') {
+      let env = this.scene.environment;
+      if (!env) { if (this.envArmas === undefined) { this.envArmas = null; import('three/addons/environments/RoomEnvironment.js').then(({ RoomEnvironment }) => {
+        const pm = new THREE.PMREMGenerator(this.renderer), sala = new RoomEnvironment(); this.envArmas = pm.fromScene(sala, 0.04).texture; sala.dispose?.(); pm.dispose(); }).catch(() => {}); }
+        env = this.envArmas; }
+      if (env) { const kR = (0.18 + 0.42 * day) * (1 - 0.3 * W.dark) + (this.player.light ? 0.12 : 0); MA.reflexo(env, kR); this.player.objMao?.M.reflexo(env, kR); } // v28: taco/marreta também
+    }
     HOUSE_GLOW.value = THREE.MathUtils.smoothstep(-el, -0.02, 0.12) * (0.75 + 0.25 * W.dark); // janelas acesas: entardecer → noite
     const lh = this.roads.lampHeads.material.color;
     if (this.clock.isNight) lh.setRGB(3, 2.4, 1.4); else lh.setRGB(0.35, 0.35, 0.35);
@@ -510,6 +527,7 @@ class Game {
     this.visao?.desenharAntes(r); // Personagem V1b: ombros 3D logo depois do mundo (a arma fica na frente)
     r.clearDepth();
     this.vmCam.position.copy(this.camera.position); this.vmCam.quaternion.copy(this.camera.quaternion);
+    { const P = this.player, f = 65 + (P && P.w === 2 && P.fogo && P.fogo.fovSoco ? P.fogo.fovSoco() : 0); if (Math.abs(this.vmCam.fov - f) > 1e-3) { this.vmCam.fov = f; this.vmCam.updateProjectionMatrix(); } } // maos-v25: soco de FOV da arma no contato
     r.render(this.vmScene, this.vmCam);
     aj?.depoisDoDesenho(r); // leitura reduzida da tela (medirTela), na mesma tarefa do desenho
     this.visao?.desenhar(r); // Personagem V1: desfoque/névoa lateral, ombros e nariz por cima de tudo (depois da leitura do Ajuste/Diretor)

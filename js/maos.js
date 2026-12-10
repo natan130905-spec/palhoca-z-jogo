@@ -150,6 +150,19 @@ const POSES3 = {
 // Nomes que uma tabela não tem caem no mais parecido (ex.: a V2.1 não tem 'marreta').
 // armas-v2.2: puxa o cotovelo para o pulso não dobrar de lado (ver _braco3). Teste: window.PZ_POLO = { D, E } antes de carregar
 const POLO_PULSO = Object.assign({ D: 0.8, E: 0.8 }, (typeof window !== 'undefined' && window.PZ_POLO) || {});
+// maos-v23: cotovelo escolhido por LIMITES ANATÔMICOS (ver _poloAnatomico). Teste/comparação: window.PZ_ANATOMIA = false desliga
+const ANATOMIA = !(typeof window !== 'undefined' && window.PZ_ANATOMIA === false);
+// limites (graus) usados pelo IK, um pouco mais justos que os do teste (test/maos/articulacoes.mjs: cotovelo ≤ 145, giro ±80, pulso
+// flexão 70 / extensão 60 / radial 20 / ulnar 35) para sobrar margem
+export const ANAT = { flex: 140, pron: 72, pFlex: 62, pExt: 52, pRad: 15, pUln: 30 };
+const ROLOS = [0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180]; // giros da mão em volta do cabo testados (graus)
+// deslocamentos da âncora do ombro testados (D; x espelha na E). Para cima/fora = ombro levantado ao mirar (o cotovelo sobe e o antebraço
+// fica atrás da arma, como de verdade); para trás/baixo = ombro recolhido. Custo pelo tamanho (ver _escolheAnat)
+const OMBRO_OFF = (typeof window !== 'undefined' && window.PZ_OMBRO_OFF) || [[0, 0, 0], [0, 0, 0.04], [0, 0, 0.08], [0, -0.04, 0], [0, -0.04, 0.05], [0.04, 0, 0],
+  [0.04, -0.03, 0.04], [-0.03, 0, 0], [0, 0.03, 0], [0, 0, -0.04], [-0.03, -0.03, 0.03], [0, 0.08, 0], [0.05, 0.08, 0], [0, 0.06, -0.06], [0.06, 0, -0.06],
+  [0, 0.12, 0], [0.08, 0.1, -0.05], [-0.05, 0.08, 0], [0, 0.1, -0.1], [0, -0.1, 0.1], [0.1, 0, 0], [-0.08, 0, 0]];
+// limites aplicados à mão SOLTA (sem pegada rígida) quando nem o cotovelo nem o ombro resolvem: um pouco dentro dos do teste
+const LIM_SOLTA = { pron: 76, pFlex: 66, pExt: 56, pRad: 17, pUln: 32 };
 const ALIAS_POSE = { marreta: 'punho', dinamite: 'segura', curativo: 'segura', carregador: 'segura', faca: 'punho', vazia: 'relaxada',
   taco_D: 'punho', taco_E: 'punho', marreta_D: 'marreta', marreta_E: 'marreta', garrafa: 'segura' }; // armas-v2.2: poses novas (malha de verdade) caem nas antigas se faltar
 let POSES_ATIVAS = POSES; const _poseCache = new Map();
@@ -162,9 +175,9 @@ const POSE_ARR = (nome) => { let c = _poseCache.get(POSES_ATIVAS); if (!c) _pose
 const PEGADAS = [
   // 0 Taco (armas-v2.1): duas mãos no cabo, esquerda embaixo (junto da ponta), direita logo acima; polegares para a cabeça do taco
   // armas-v2.2: poses taco_D/taco_E (tools/armas2/pegadas.py, dedos fechados na malha de verdade do taco, polegar em volta do cabo)
-  { D: { p: [0, 0.062, 0], eixo: [0, 1, 0], costas: [0.6, 0, 0.8], r: 0.02, pose: 'taco_D' }, E: { p: [0, -0.03, 0], eixo: [0, 1, 0], costas: [-0.2, 0, 1], r: 0.018, pose: 'taco_E' } },
+  { D: { p: [0, 0.062, 0], eixo: [0, 1, 0], costas: [0.6, 0, 0.8], r: 0.02, pose: 'taco_D' }, E: { p: [0, -0.03, 0], eixo: [0, 1, 0], costas: [-0.2, 0, 1], r: 0.018, pose: 'taco_E', rola: true } },
   // 1 Marreta: duas mãos no cabo (esquerda na ponta, direita mais perto da cabeça)
-  { D: { p: [0, 0.28, 0], eixo: [0, 1, 0], costas: [0.2, 0, 1], r: 0.017, pose: 'marreta_D' }, E: { p: [0, 0.0, 0], eixo: [0, 1, 0], costas: [-0.3, 0, 1], r: 0.017, pose: 'marreta_E' } },
+  { D: { p: [0, 0.13, 0], eixo: [0, 1, 0], costas: [0.2, 0, 1], r: 0.017, pose: 'marreta_D', rola: true }, E: { p: [0, 0.0, 0], eixo: [0, 1, 0], costas: [-0.3, 0, 1], r: 0.017, pose: 'marreta_E', rola: true } },
   // 2 Pistola: direita no cabo com o indicador no gatilho, esquerda por baixo/em volta
   { D: { p: [0, -0.005, 0.004], p3: [0, 0, 0], eixo: [0, Math.cos(0.25), Math.sin(0.25)], costas: [1, 0, 0], r: 0.018, pose: 'gatilho' },
     E: { p: [-0.012, -0.03, 0.012], eixo: [0, Math.cos(0.25), Math.sin(0.25)], costas: [-0.85, -0.2, 0.5], r: 0.034, pose: 'apoio', apoio: true } }, // V3.1: E = mão direita · K
@@ -649,21 +662,138 @@ float pzN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     this._fk = this._fk || { W: new M4(), A: new M4(), R: new M4(), Rx: new M4(), s: new V3(1, 1, 1) };
   }
 
-  // V3: IK de 2 ossos (ombro → cotovelo → pulso) com os comprimentos da malha; dedos e polegar por FK a partir do bind (3 falanges)
-  _braco3(L, S, alvo) {
-    const T = this._tmp, sgn = L === 'D' ? 1 : -1, b = this.ossosList, o = this.ossos, F = this._fk;
-    const W = alvo.p, d = T.a.subVectors(W, S); let dist = d.length(); const R = this._r || (this._r = { dir: new V3(), base: new V3(), p2: new V3(), q: new Q4(), z: new V3(), x: new V3(), y: new V3() });
-    const dir = R.dir.copy(d).divideScalar(Math.max(1e-5, dist));
+  // maos-v23 (correção do usuário: "o cotovelo pode aparecer; o problema é dobrar além do que um braço real dobra"). Com ombro e pulso
+  // fixos o cotovelo pode estar em qualquer ponto de um círculo (centro C no eixo ombro→pulso, raio h). Cada ponto dá um braço, um antebraço
+  // (que leva o giro da mão: o rig não torce no pulso) e um pulso. Escolhe o ângulo que deixa o braço dentro dos LIMITES ANATÔMICOS (ANAT):
+  // giro do antebraço (pronação/supinação a partir do neutro, polegar para cima), flexão/extensão e desvio do pulso, cotovelo sem cruzar a
+  // linha do nariz; entre os possíveis, o mais perto do preferido (`pole`: fora/baixo + puxão do pulso da v2.2) e do quadro anterior (sem
+  // saltos). 48 amostras + refino. Espaço da raiz das mãos (= câmera). Mão: dedos −z, palma −y, polegar −x (D) / +x (E, espelho).
+  // geometria do braço para uma âncora de ombro S e um pulso W: direção, centro/raio do círculo do cotovelo e o pole preferido (v2.2)
+  _geoBraco(L, S, W, q, G) {
+    const sgn = L === 'D' ? 1 : -1, d = G.dir.subVectors(W, S); let dist = d.length(); d.divideScalar(Math.max(1e-5, dist));
     let L1 = this.L_BRACO3, L2 = this.L_ANTE3; const max = (L1 + L2) * 0.999;
     let esc = 1; if (dist > max) { esc = dist / max; L1 *= esc; L2 *= esc; }
     dist = Math.max(Math.abs(L1 - L2) + 1e-3, dist);
     const a = (L1 * L1 - L2 * L2 + dist * dist) / (2 * dist), h = Math.sqrt(Math.max(0, L1 * L1 - a * a));
-    const pole = T.b.set(sgn * 0.9, -1, 0.25); pole.addScaledVector(dir, -pole.dot(dir)).normalize();
-    // armas-v2.2: o cotovelo vai para o ponto do círculo possível mais perto de onde o antebraço continua a mão (pulso sem dobrar de lado);
-    // POLO_PULSO[L] = quanto puxa (0 = cotovelo fixo para fora/baixo da v2.1)
+    const pole = G.pole.set(sgn * 0.9, -1, 0.25); pole.addScaledVector(d, -pole.dot(d)).normalize();
+    // armas-v2.2: o cotovelo vai para o ponto do círculo possível mais perto de onde o antebraço continua a mão (pulso sem dobrar de lado)
     const kp = POLO_PULSO[L];
-    if (kp > 0) { const v = T.e2 || (T.e2 = new V3()); v.set(0, 0, 1).applyQuaternion(alvo.q).multiplyScalar(L2).add(W).sub(S).addScaledVector(dir, -a);
-      v.addScaledVector(dir, -v.dot(dir)); if (v.lengthSq() > 1e-8) { v.normalize(); pole.multiplyScalar(1 - kp).addScaledVector(v, kp); pole.addScaledVector(dir, -pole.dot(dir)).normalize(); } }
+    if (kp > 0) { const v = G.v.set(0, 0, 1).applyQuaternion(q).multiplyScalar(L2).add(W).sub(S).addScaledVector(d, -a);
+      v.addScaledVector(d, -v.dot(d)); if (v.lengthSq() > 1e-8) { v.normalize(); pole.multiplyScalar(1 - kp).addScaledVector(v, kp); pole.addScaledVector(d, -pole.dot(d)).normalize(); } }
+    G.a = a; G.h = h; G.esc = esc; return G;
+  }
+  // âncora do ombro (maos-v23): braço esticado demais → acompanha a mão até o braço ficar ≤ 95 % esticado; mão perto demais do ombro
+  // (o cotovelo dobraria além de ANAT.flex) → recua na linha mão→ombro. `off` = deslocamento extra (ombro/escápula: para trás, para baixo,
+  // para fora — o ombro de verdade se move alguns centímetros). Só a âncora interna do IK: as pontas dos ombros (criaPontas) não mudam.
+  _ancora(S0, W, off, out) {
+    out.copy(S0); if (off) out.add(off); if (!ANATOMIA) return out;
+    const dd = this._tmpAn || (this._tmpAn = new V3()); dd.subVectors(W, out); const n = dd.length();
+    const L1 = this.L_BRACO3, L2 = this.L_ANTE3, alc = (L1 + L2) * 0.95, dmin = Math.sqrt(L1 * L1 + L2 * L2 - 2 * L1 * L2 * Math.cos((180 - ANAT.flex) * Math.PI / 180));
+    if (n > alc) out.copy(W).addScaledVector(dd, -alc / n); else if (n < dmin && n > 1e-5) out.copy(W).addScaledVector(dd, -dmin / n);
+    return out;
+  }
+  // custo anatômico do melhor cotovelo no círculo (ver comentário acima); grava em G.pole o pole escolhido. `suave` = peso do quadro anterior
+  _poloAnatomico(L, S, W, q, G, suave = 1, nAm = 48) {
+    const dir = G.dir, a = G.a, h = G.h, pole = G.pole;
+    if (h < 1e-4) return 0;
+    const sgn = L === 'D' ? 1 : -1, R = this._an || (this._an = { u: new V3(), w: new V3(), c: new V3(), e: new V3(), dU: new V3(), dF: new V3(), f: new V3(), pf: new V3(), rd: new V3(), x: new V3(),
+      dH: new V3(), pal: new V3(), pol: new V3(), p: new V3(), ant: {} });
+    // frame da mão pela GEOMETRIA do bind (igual ao teste): dedos = pulso → base do médio; palma = normal (indicador, mínimo); polegar = mínimo → indicador
+    const HL = this._hl || (this._hl = {}), hl = HL[L] || (HL[L] = (() => { const pos = (n) => new V3().setFromMatrixPosition(this.rel3[n + L]);
+      const v0 = pos('d0a'), v3 = pos('d3a'); return { dH: pos('d1a').normalize(), pal: new V3().crossVectors(v0, v3).multiplyScalar(sgn).normalize(), pol: v0.clone().sub(v3).normalize() }; })());
+    R.dH.copy(hl.dH).applyQuaternion(q); R.pal.copy(hl.pal).applyQuaternion(q); R.pol.copy(hl.pol).applyQuaternion(q);
+    const u = R.u.copy(pole), w = R.w.crossVectors(dir, u).normalize(), C = R.c.copy(S).addScaledVector(dir, a), ant = R.ant[L], G2 = 180 / Math.PI;
+    const ex = (v, lim) => Math.max(0, v - lim);
+    const info = (f) => {
+      const cs = Math.cos(f), sn = Math.sin(f), E = R.e.copy(C).addScaledVector(u, h * cs).addScaledVector(w, h * sn);
+      const dU = R.dU.subVectors(E, S).normalize(), dF = R.dF.subVectors(W, E).normalize();
+      const pf = R.pf.copy(R.pal).addScaledVector(dF, -R.pal.dot(dF)); if (pf.lengthSq() < 1e-8) pf.copy(R.pol).cross(dF); pf.normalize();
+      const fs = R.f.copy(dU).negate().addScaledVector(dF, dU.dot(dF)); let pr = 0;
+      if (fs.lengthSq() > 1e-6) { fs.normalize(); const ax = R.x.copy(dF).multiplyScalar(-sgn); pr = Math.atan2(R.p.crossVectors(fs, pf).dot(ax), fs.dot(pf)) * G2 - 90; if (pr < -180) pr += 360; }
+      const rd = R.rd.crossVectors(pf, dF).normalize(); if (rd.dot(R.pol) < 0) rd.negate();
+      const hf = Math.atan2(R.dH.dot(pf), R.dH.dot(dF)) * G2, hd = Math.atan2(R.dH.dot(rd), R.dH.dot(dF)) * G2;
+      return { cs, E, pr, hf, hd };
+    };
+    const custo = (f) => {
+      const I = info(f), A = ANAT;
+      let c = ex(Math.abs(I.pr), A.pron) ** 2 + ex(I.hf, A.pFlex) ** 2 + ex(-I.hf, A.pExt) ** 2 + ex(I.hd, A.pRad) ** 2 + ex(-I.hd, A.pUln) ** 2;
+      c += 4e6 * Math.max(0, -sgn * I.E.x) ** 2;                      // cotovelo não cruza a linha do nariz (x do próprio lado)
+      if (I.E.z < -0.05 && I.E.y > 0) c += 400;                       // nem fica à frente do rosto acima dos olhos
+      c += 30 * (1 - I.cs);                                           // preferido (fora/baixo + pulso reto)
+      if (ant) c += 60 * suave * (1 - R.p.subVectors(I.E, C).normalize().dot(ant)); // sem salto entre quadros
+      return c;
+    };
+    let fb = 0, cb = custo(0);
+    for (let i = 1; i < nAm; i++) { const f = i / nAm * 2 * Math.PI, c = custo(f); if (c < cb) { cb = c; fb = f; } }
+    for (let i = -6; i <= 6; i++) { const f = fb + i / 6 * (Math.PI / nAm), c = custo(f); if (c < cb) { cb = c; fb = f; } }
+    if (fb !== 0) pole.copy(u).multiplyScalar(Math.cos(fb)).addScaledVector(w, Math.sin(fb));
+    G.info = info(fb); return cb;
+  }
+
+  // maos-v23: escolhe, nesta ordem, (1) o giro da mão em volta do cabo (só pegadas `rola`: taco e marreta — a mão desliza em volta de um
+  // cabo redondo sem soltar) e (2) um deslocamento pequeno da âncora do ombro (escápula: até ~8 cm), os dois pelo custo anatômico do
+  // melhor cotovelo, com custo para sair do autorado e para mudar de um quadro para o outro. Devolve a âncora; G fica com o braço final.
+  _escolheAnat(L, S0, alvo, G) {
+    const sgn = L === 'D' ? 1 : -1, W = alvo.p, X = this._ea || (this._ea = { S: new V3(), off: new V3(), q: new Q4(), p: new V3(), r: new Q4(), prev: {} });
+    const prev = X.prev[L] || (X.prev[L] = { rolo: 0, off: new V3() }), cab = alvo.cabo;
+    if (cab) {
+      const q0 = X.q2 || (X.q2 = new Q4()); q0.copy(alvo.q); const p0 = X.p2 || (X.p2 = new V3()); p0.copy(W);
+      let best = Infinity, rb = 0;
+      for (const r of ROLOS) { if (Math.abs(r) > cab.max) continue;
+        X.r.setFromAxisAngle(cab.ax, r * Math.PI / 180); X.q.copy(X.r).multiply(q0); X.p.copy(p0).sub(cab.c).applyQuaternion(X.r).add(cab.c);
+        const S = this._ancora(S0, X.p, prev.off, X.S); this._geoBraco(L, S, X.p, X.q, G);
+        const c = this._poloAnatomico(L, S, X.p, X.q, G, 0, 24) + 0.02 * r * r + 0.03 * (r - prev.rolo) ** 2;
+        if (c < best) { best = c; rb = r; }
+      }
+      prev.rolo = rb;
+      const k = alvo.kRolo ?? 1; if (rb && k > 0) { X.r.setFromAxisAngle(cab.ax, rb * k * Math.PI / 180); alvo.q.copy(X.r).multiply(q0); W.copy(p0).sub(cab.c).applyQuaternion(X.r).add(cab.c); }
+    } else prev.rolo = 0;
+    let best = Infinity, ob = OMBRO_OFF[0];
+    for (const of of OMBRO_OFF) {
+      X.off.set(of[0] * sgn, of[1], of[2]); const S = this._ancora(S0, W, X.off, X.S); this._geoBraco(L, S, W, alvo.q, G);
+      const c = this._poloAnatomico(L, S, W, alvo.q, G, 0, 24) + 3000 * X.off.lengthSq() + 6000 * X.off.distanceToSquared(prev.off);
+      if (c < best) { best = c; ob = of; }
+    }
+    // sem saltos: a âncora anda no máximo 1 cm por quadro em direção à escolhida
+    X.off.set(ob[0] * sgn, ob[1], ob[2]).sub(prev.off); const n = X.off.length(); if (n > 0.01) X.off.multiplyScalar(0.01 / n); prev.off.add(X.off);
+    const S = this._ancora(S0, W, prev.off, X.S); this._geoBraco(L, S, W, alvo.q, G);
+    let c = this._poloAnatomico(L, S, W, alvo.q, G, 1, 48);
+    // mão solta (sem pegada rígida: livre = 0…1): o que sobrar fora dos limites é corrigido girando a MÃO no pulso (o item vai junto)
+    const lv = alvo.livre || 0;
+    if (lv > 0.001) for (let it = 0; it < 6; it++) { if (!this._limitaPulso(L, alvo.q, G.info, lv)) break;
+      this._geoBraco(L, S, W, alvo.q, G); c = this._poloAnatomico(L, S, W, alvo.q, G, 1, 48); }
+    const an = this._an; if (an) (an.ant[L] || (an.ant[L] = new V3())).copy(G.pole);
+    const I = G.info; this._anInfo = this._anInfo || {};
+    if (I) this._anInfo[L] = { custo: +c.toFixed(2), giro: +I.pr.toFixed(1), pulso: +I.hf.toFixed(1), desvio: +I.hd.toFixed(1), rolo: prev.rolo, ombro: prev.off.toArray().map(v => +v.toFixed(3)) };
+    return S;
+  }
+
+  // gira a mão no pulso (peso w) para o giro do antebraço e o pulso ficarem dentro de LIM_SOLTA; usa os vetores do último info() de
+  // _poloAnatomico (antebraço dF, palma pf, lado do polegar rd, dedos dH). Devolve true se girou
+  _limitaPulso(L, q, I, w) {
+    if (!I) return false;
+    const R = this._an, A = LIM_SOLTA, Z = this._lp || (this._lp = { q: new Q4(), q2: new Q4(), v: new V3(), i: new Q4() });
+    let mudou = false; const DG = Math.PI / 180;
+    const ex = Math.abs(I.pr) > A.pron ? (Math.abs(I.pr) - A.pron) * Math.sign(I.pr) : 0;
+    if (ex) { // giro do antebraço (que leva a mão): volta em torno do antebraço
+      const sgn = L === 'D' ? 1 : -1; Z.q.setFromAxisAngle(Z.v.copy(R.dF).multiplyScalar(-sgn), -ex * DG); mudou = true;
+      Z.q2.copy(Z.i).slerp(Z.q, w); q.premultiply(Z.q2); }
+    const hf = Math.min(A.pFlex, Math.max(-A.pExt, I.hf)), hd = Math.min(A.pRad, Math.max(-A.pUln, I.hd));
+    if (!ex && (hf !== I.hf || hd !== I.hd)) {
+      const alvo = Z.v.copy(R.dF).addScaledVector(R.pf, Math.tan(hf * DG)).addScaledVector(R.rd, Math.tan(hd * DG)).normalize();
+      Z.q.setFromUnitVectors(R.dH, alvo); Z.q2.copy(Z.i).slerp(Z.q, w); q.premultiply(Z.q2); mudou = true; }
+    return mudou;
+  }
+
+  // V3: IK de 2 ossos (ombro → cotovelo → pulso) com os comprimentos da malha; dedos e polegar por FK a partir do bind (3 falanges)
+  _braco3(L, S0, alvo) {
+    const T = this._tmp, sgn = L === 'D' ? 1 : -1, b = this.ossosList, o = this.ossos, F = this._fk;
+    const W = alvo.p;
+    const R = this._r || (this._r = { dir: new V3(), base: new V3(), p2: new V3(), q: new Q4(), z: new V3(), x: new V3(), y: new V3() });
+    const G = this._G || (this._G = { dir: new V3(), pole: new V3(), v: new V3() }), Sx = this._S3 || (this._S3 = new V3());
+    let S;
+    if (ANATOMIA) S = this._escolheAnat(L, S0, alvo, G); else { S = Sx.copy(S0); this._geoBraco(L, S, W, alvo.q, G); }
+    const dir = G.dir, a = G.a, h = G.h, esc = G.esc, pole = G.pole;
     const E = T.c.copy(S).addScaledVector(dir, a).addScaledVector(pole, h);
     const yMao = T.d.set(0, 1, 0).applyQuaternion(alvo.q);
     const ba = b[o['ante' + L]]; this._seg(ba, E, W, yMao, esc);
@@ -767,9 +897,9 @@ float pzN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     if (G.sun) { this.sol.position.copy(P.vmRoot.position).add(T.a.copy(G.sun.position).sub(G.sun.target.position).normalize());
       this.sol.target.position.copy(P.vmRoot.position); this.sol.color.copy(G.sun.color); this.sol.intensity = G.sun.intensity * (this.real ? 0.55 : this.poseQ ? 0.62 : 0.45); } // V3.1: Leve um pouco mais de sol direto (pele com volume, não chapada)
     const cam = G.vmCam || G.camera, asp = cam.aspect || 2, tanV = Math.tan((cam.fov || 65) / 2 * Math.PI / 180);
-    const kx = Math.min(1, Math.max(0.5, asp / 1.9));
+        const kx = Math.min(1, Math.max(0.5, asp / 1.9));
     // ---- ombros (cantos de baixo, para dentro no celular: fora dos botões da direita)
-    const B = P.bobMul ?? 1, hs = Math.min(1, P.hsS || 0), run = Math.min(1, Math.max(0, (P.hsS || 0) - 1) / 0.7), ph = P.bob || 0;
+    const B = P.bobMul ?? 1, hs = Math.min(1, (P.hsV ?? P.hsS ?? 0) / B || 0), run = P.runS ?? Math.min(1, Math.max(0, (P.hsS || 0) - 1) / 0.7), ph = P.bob || 0;
     const resp = Math.sin(P.breathT || 0) * (0.0055 + 0.006 * (1 - (P.stam ?? 100) / 100));
     const comum = Math.sin(ph * 2) * (0.005 + 0.006 * run) * hs * B + resp, bal = Math.sin(ph) * (0.008 + 0.016 * run) * hs * B;
     const yaw = P.yaw || 0; if (this.yawLento === null) this.yawLento = yaw;
@@ -803,9 +933,15 @@ float pzN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     for (const L of ['D', 'E']) {
       const pg = peg[L];
       const alvo = this._alvo(L) || (this._alvos = this._alvos || {}, this._alvos[L] = { p: new V3(), q: new Q4(), f: new Float32Array(60) });
+      alvo.cabo = null; alvo.livre = pg ? 0 : 1;
       if (pg && pg.apoio && this.poseQ && (this.K3p?.[pg.pose] || this.K3)) this._apoio(alvo, pg.pose); // V3.1: mão de apoio = mão direita · K (do Blender)
       else if (pg) this._pegada(m, pg, L === 'D', alvo);
-      else { // mão sem pegada (esquerda livre): pronta, embaixo à esquerda, viva — respira, balança ao andar e "bombeia" ao correr
+      // maos-v25: coronhada de arma curta — a mão esquerda solta a arma e vai para o repouso (antes seguia a arma girada e o braço tapava a tela)
+      // (vai para baixo, fora da tela: o repouso normal deixava o braço passar perto da câmera)
+      const solta = L === 'E' && pg ? (this.soltaE || 0) : 0;
+      if (solta > 0) { const sp = solta * solta * (3 - 2 * solta); alvo.p.x -= 0.08 * sp; alvo.p.y -= 0.32 * sp; alvo.p.z += 0.06 * sp; alvo.livre = sp;
+        const fa = POSE_ARR('relaxada'); for (let i = 0; i < fa.length; i++) alvo.f[i] = lerp(alvo.f[i], fa[i], sp); }
+      if (!pg) { // mão sem pegada (esquerda livre): pronta, embaixo à esquerda, viva — respira, balança ao andar e "bombeia" ao correr
         // armas-v2.1: antes ficava parada (só um seno pequeno); agora segue o passo (lado e altura), o atraso do giro da câmera e a respiração
         const v31 = this.poseQ, sw = Math.sin(ph), sw2 = Math.sin(ph * 2);
         alvo.p.set((v31 ? -0.275 : -0.32) * kx + 0.012 * sw * hs * B * kx + atraso * 0.6, (v31 ? -0.135 : -0.165) - (P.swingT >= 0 ? 0.02 : 0) + sw2 * 0.008 * hs * B + resp * 1.4 - 0.04 * run,
@@ -833,6 +969,8 @@ float pzN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
         alvo.q.slerp(T.q, l);
         const fp = o['f' + L]; if (fp) for (let i = 0; i < fp.length; i++) alvo.f[i] = lerp(alvo.f[i], fp[i], l);
       }
+      alvo.kRolo = alvo.cabo ? Math.max(0, 1 - l) * (1 - (ov ? ov.w : 0)) * (1 - solta) : 0; // giro no cabo some aos poucos quando a mão sai do cabo
+      if (pg && l > 0) alvo.livre = l * (1 - (ov ? ov.w : 0));
       if (this.v3) this._braco3(L, S[L], alvo); else this._braco(L, S[L], alvo);
     }
     // ---- item na mão e faixa
@@ -877,6 +1015,8 @@ float pzN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
       const Y = T.b.fromArray(pg.costas); Y.addScaledVector(X, -Y.dot(X)).normalize();
       const Z = T.c.crossVectors(X, Y), p = pg.p3 || pg.p;
       T.m.makeBasis(X, Y, Z).setPosition(p[0], p[1], p[2]);
+      if (pg.rola) { const cb = alvo._cab || (alvo._cab = { c: new V3(), ax: new V3() }); cb.c.set(pg.p[0], pg.p[1], pg.p[2]).applyMatrix4(m.matrix);
+        cb.ax.fromArray(pg.eixo).transformDirection(m.matrix); cb.max = 180; alvo.cabo = cb; }
       T.m.multiply(T.m2.copy(dir ? H : this._esp(H, T.m2)).invert());
       T.m2.multiplyMatrices(m.matrix, T.m); T.m2.decompose(alvo.p, alvo.q, T.d);
       alvo.f.set(POSE_ARR(pg.pose)); return;

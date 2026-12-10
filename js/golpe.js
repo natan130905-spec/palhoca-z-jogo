@@ -14,8 +14,8 @@ export const GOLPES = {
     k: [
       { t: 0.0, p: [0.15, -0.115, -0.36], r: [0.16, 0.12, -0.45] },
       { t: 0.09, p: [0.14, -0.1, -0.35], a: [0.72, 0.42, 0.55], h: [0, 0.3, 1], ease: 'out' },      // preparo: ponta para trás, à direita
-      { t: 0.13, p: [0.05, -0.125, -0.41], a: [-0.95, 0.06, -0.3], h: [0, 1, 0.2], ease: 'in' },     // impacto: taco deitado cruzando o centro
-      { t: 0.24, p: [-0.09, -0.17, -0.37], a: [-0.72, -0.12, 0.68], h: [0, 1, 0], ease: 'out' },     // seguimento: sai pela esquerda, para trás
+      { t: 0.13, p: [0.04, -0.14, -0.35], a: [-0.95, 0.06, -0.3], h: [0, 1, 0.2], ease: 'in' },     // impacto: taco deitado cruzando o centro
+      { t: 0.24, p: [-0.03, -0.17, -0.35], a: [-0.85, 0.05, 0.4], h: [0, 1, 0], ease: 'out' },     // seguimento: sai pela esquerda (v25: menos para trás — pulso esquerdo passava de 150°)
       { t: 0.5, p: [0.15, -0.115, -0.36], r: [0.16, 0.12, -0.45], ease: 's' }],
   },
   1: { // marreta: ergue por cima do ombro (devagar, peso), desce reta no centro, a cabeça "pesa" um instante e sobe de volta
@@ -23,9 +23,9 @@ export const GOLPES = {
     k: [
       { t: 0.0, p: [-0.02, -0.19, -0.46], r: [0.35, 0.2, -1.05] },
       { t: 0.2, p: [0.07, -0.07, -0.3], r: [1.15, 0.1, -0.35], ease: 's' },              // preparo: cabeça acima/atrás do ombro direito
-      { t: 0.28, p: [0.02, -0.19, -0.43], r: [-1.2, 0.0, -0.12], ease: 'in' },           // impacto: cabeça na frente, abaixo da mira
-      { t: 0.36, p: [0.02, -0.22, -0.41], r: [-1.38, 0.0, -0.1], ease: 'out' },          // peso: afunda um pouco depois do impacto
-      { t: 0.62, p: [0.0, -0.2, -0.45], r: [-0.55, 0.1, -0.6], ease: 's' },
+      { t: 0.28, p: [0.06, -0.24, -0.37], r: [-1.05, 0.0, -0.18], ease: 'in' },           // impacto: cabeça na frente, abaixo da mira
+      { t: 0.36, p: [0.06, -0.28, -0.36], r: [-1.2, 0.0, -0.16], ease: 'out' },          // peso: afunda um pouco depois do impacto
+      { t: 0.62, p: [0.05, -0.25, -0.39], r: [-0.55, 0.1, -0.6], ease: 's' },
       { t: 1.0, p: [-0.02, -0.19, -0.46], r: [0.35, 0.2, -1.05], ease: 's' }],
   },
 };
