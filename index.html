@@ -44,13 +44,14 @@ body { background: var(--bg); color: var(--ink); font-family: var(--font-body); 
 #street { font-style: normal; color: var(--muted); font-weight: 400; overflow: hidden; text-overflow: ellipsis; }
 #street:not(:empty)::before { content: "· "; }
 body.diag #hcmp { display: none; }
-/* topo direito: mochila, menu, minimapa */
+/* topo direito: mochila, menu, vento */
 #topr { top: var(--st); right: var(--sr); display: flex; gap: 6px; align-items: flex-start; }
 .mini { pointer-events: auto; width: 40px; height: 40px; border: 0; border-radius: 8px; background: var(--glass); box-shadow: inset 0 0 0 1px var(--edge2); color: var(--ink); display: grid; place-items: center; cursor: pointer; padding: 0; touch-action: manipulation; }
 .mini > i { width: 20px; height: 20px; display: block; }
 .mini.on { box-shadow: inset 0 0 0 2px var(--hazard); color: var(--hazard); }
 .mini:focus-visible { outline: 2px solid var(--hazard); outline-offset: 2px; }
-#mm { width: 76px; height: 76px; border-radius: 10px; box-shadow: 0 0 0 1px var(--edge2), 0 1px 6px rgba(0,0,0,.4); background: #000; display: block; }
+/* maos-v28: sem minimapa (o mapa é o do celular); no lugar dele só a seta do VENTO, do tamanho dos botões */
+#vento { width: 40px; height: 40px; border-radius: 8px; background: var(--glass); box-shadow: inset 0 0 0 1px var(--edge2); display: block; pointer-events: none; }
 /* menu secundário */
 #menuPop { top: calc(var(--st) + 48px); right: var(--sr); width: 220px; padding: 8px; display: grid; gap: 6px; background: var(--glass2); border-radius: 8px; box-shadow: inset 0 0 0 1px var(--edge2); pointer-events: auto; z-index: 2; }
 #menuPop .mh { display: flex; justify-content: space-between; align-items: baseline; padding: 0 2px; font-size: 13px; color: var(--muted); }
@@ -74,6 +75,11 @@ body.diag #hcmp { display: none; }
 #cross { left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; }
 #cross::before { content: ""; position: absolute; left: 7px; top: 7px; width: 4px; height: 4px; border-radius: 50%; background: rgba(255,255,255,.92); box-shadow: 0 0 0 1px rgba(0,0,0,.5); }
 #cross.hit::before { background: var(--blood); width: 8px; height: 8px; left: 5px; top: 5px; }
+#hitx { position: fixed; left: 50%; top: 50%; width: 30px; height: 30px; margin: -15px 0 0 -15px; pointer-events: none; opacity: 0; z-index: 4; }
+#hitx i { position: absolute; left: 14px; top: 0; width: 2.5px; height: 9px; background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.45); border-radius: 1px; transform-origin: 1.25px 15px; }
+#hitx i:nth-child(1) { transform: rotate(45deg); } #hitx i:nth-child(2) { transform: rotate(135deg); } #hitx i:nth-child(3) { transform: rotate(225deg); } #hitx i:nth-child(4) { transform: rotate(315deg); }
+#hitx.on { opacity: 1; animation: hitx .16s ease-out; } #hitx.morte i { background: #ff3a2a; } #hitx.morte { animation: hitx .26s ease-out; }
+@keyframes hitx { from { transform: scale(1.35); } to { transform: scale(1); } }
 #msg { top: calc(var(--st) + 54px); left: 50%; transform: translateX(-50%); text-align: center; font-size: 15px; font-weight: 600; background: var(--glass); padding: 4px 12px; border-radius: 5px; box-shadow: inset 0 0 0 1px var(--edge); transition: opacity .4s; white-space: nowrap; opacity: 0; }
 #feed { top: calc(var(--st) + 74px); left: var(--sl); display: grid; gap: 3px; font-size: 14px; text-shadow: 0 1px 3px #000, 0 0 5px #000; }
 #vig { inset: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(170, 0, 0, .65)); opacity: 0; transition: opacity .25s; }
@@ -135,6 +141,16 @@ body.mobile #touch { display: block; }
 #bAtk { width: 82px; height: 82px; right: calc(var(--sr) + 8px); bottom: calc(var(--sb) + 18px); background: rgba(48,14,12,.5); box-shadow: inset 0 0 0 2px rgba(212,72,59,.8); }
 #bJump { width: 60px; height: 60px; right: calc(var(--sr) + 108px); bottom: calc(var(--sb) + 2px); }
 #bRun { width: 56px; height: 56px; right: calc(var(--sr) + 106px); bottom: calc(var(--sb) + 88px); }
+#bAgachar { width: 50px; height: 50px; right: calc(var(--sr) + 30px); bottom: calc(var(--sb) + 188px); } /* zumbis-v1 */
+/* zumbis-v1: quanto foi notado — olho pequeno logo acima da mira (cinza escondido, âmbar desconfiado, vermelho visto); a pílula USAR fica embaixo */
+#furt { position: fixed; left: 50%; top: calc(50% - 58px); transform: translateX(-50%); display: grid; justify-items: center; gap: 2px; pointer-events: none; z-index: 1; opacity: .9; }
+#furt[hidden] { display: none; }
+#furt > i { width: 22px; height: 22px; display: block; color: #e9e4d4; filter: drop-shadow(0 1px 1px #000); }
+#furt b { width: 26px; height: 3px; border-radius: 2px; background: rgba(0,0,0,.45); overflow: hidden; display: block; }
+#furt u { display: block; height: 100%; background: #e9e4d4; transform-origin: left; transform: scaleX(0); transition: transform .15s; }
+#furt.n0 > i { opacity: .6; } #furt.n2 > i { color: #e8b923; } #furt.n2 u { background: #e8b923; }
+#furt.n3 > i { color: #ff5a4a; } #furt.n3 u { background: #ff5a4a; } #furt.n3 { animation: furtP .5s ease-out; } @keyframes furtP { from { transform: translateX(-50%) scale(1.35); } }
+body.luneta #furt { top: calc(50% - 46vmin + 8px); }
 #bBomb { width: 52px; height: 52px; right: calc(var(--sr) + 22px); bottom: calc(var(--sb) + 124px); }
 #bLight { width: 48px; height: 48px; right: calc(var(--sr) + 184px); bottom: calc(var(--sb) + 146px); }
 /* armas-v2: MIRA e REC só com arma de fogo na mão (à esquerda do arco do polegar, acima da barra rápida) */
@@ -144,11 +160,11 @@ body.mobile #touch { display: block; }
 /* mira: ponto vermelho/holo e luneta (CSS por cima da imagem); a cruz some mirando */
 body.mirando #cross { opacity: 0; }
 #ponto { position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: #ff3a2a; box-shadow: 0 0 6px 1px rgba(255,58,42,.85); display: none; pointer-events: none; z-index: 1; }
-body.mirando[data-retic="mira_ponto"] #ponto { display: block; }
-body.mirando[data-retic="mira_holo"] #ponto { display: block; width: 22px; height: 22px; margin: -11px 0 0 -11px; background: radial-gradient(circle, #ff4a3a 0 2px, transparent 2.5px 8px, rgba(255,74,58,.9) 8.5px 10px, transparent 10.5px); box-shadow: none; }
+/* maos-v27: ponto vermelho e holo ficam NO VIDRO da mira (armas_modelos.js _janela), não mais desenhados na tela */
 #luneta { position: fixed; inset: 0; display: none; pointer-events: none; z-index: 1; }
 #luneta i { position: absolute; left: 50%; top: 50%; width: 92vmin; height: 92vmin; margin: -46vmin 0 0 -46vmin; border-radius: 50%; box-shadow: 0 0 0 200vmax #050505, inset 0 0 6vmin 2vmin rgba(0,0,0,.85);
   background: linear-gradient(#111, #111) center/1.5px 100% no-repeat, linear-gradient(#111, #111) center/100% 1.5px no-repeat; }
+#lunVento { position: absolute; left: 50%; top: calc(50% - 34vmin); transform: translateX(-50%); font: 600 15px/1 "Barlow Condensed", "Arial Narrow", sans-serif; letter-spacing: .04em; color: #1a1a1a; background: rgba(233,228,212,.55); padding: 3px 7px; border-radius: 3px; white-space: nowrap; }
 body.luneta #luneta { display: block; animation: lunIn .14s ease-out; } @keyframes lunIn { from { opacity: 0; } } body.luneta #cross { opacity: 0; }
 /* ficha da arma (inventário): encaixes e munição */
 #invArma { display: grid; gap: 3px; font-size: 13px; color: #d8d2bf; }
@@ -374,6 +390,22 @@ body.invopen #touch, body.invopen .hud { display: none !important; } /* com o in
   color: #160d0b; background: var(--ok); border: 0; border-radius: 2px; cursor: pointer; touch-action: manipulation; display: flex; gap: 8px; align-items: center; justify-content: center; }
 #invBuild.off { background: rgba(233,228,212,.12); color: var(--muted); box-shadow: inset 0 0 0 1px rgba(233,228,212,.2); }
 #invBuild > i { width: 20px; height: 20px; display: block; }
+/* parkour-v1: aba HABILIDADES (4 cartões; celular deitado: 2 colunas, rola) */
+#habList { width: min(760px, calc(100vw - var(--sl) - var(--sr) - 24px)); display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 8px; }
+.hab { padding: 10px 12px; display: grid; gap: 6px; align-content: start; }
+.hab h3 { margin: 0; display: flex; align-items: baseline; gap: 8px; font-size: 17px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: #f2ecd9; }
+.hab h3 b { margin-left: auto; font-size: 15px; letter-spacing: .04em; color: var(--amb); font-variant-numeric: tabular-nums; }
+.hab .bar { height: 8px; border-radius: 4px; background: rgba(233,228,212,.12); overflow: hidden; } .hab .bar i { display: block; height: 100%; background: var(--amb); border-radius: 4px; }
+.hab .xp { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.hab p { margin: 0; font-size: 13px; color: #b9b39f; } .hab .ef { font-size: 13px; color: #d9d3bf; }
+.hab ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 3px; font-size: 13px; }
+.hab li { display: grid; grid-template-columns: 22px 1fr; gap: 6px; align-items: start; color: #d9d3bf; } .hab li.lock { color: #8f8a78; }
+.hab li span { font-size: 11px; font-weight: 700; color: #9fe3ae; } .hab li.lock span { color: #ff9a8f; } .hab li em { font-style: normal; display: block; font-size: 12px; color: #8f8a78; }
+.hab .prox { font-size: 12px; color: #9fd0e3; }
+.rcp button[data-r]:not(#invBuild) { grid-row: 1 / span 2; grid-column: 3; font: inherit; font-size: 15px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; min-height: 48px; min-width: 120px; padding: 0 14px;
+  color: #160d0b; background: var(--ok); border: 0; border-radius: 2px; cursor: pointer; touch-action: manipulation; display: flex; gap: 8px; align-items: center; justify-content: center; }
+.rcp button[data-r].off:not(#invBuild) { background: rgba(233,228,212,.12); color: var(--muted); box-shadow: inset 0 0 0 1px rgba(233,228,212,.2); }
+.rcp button[data-r] > i { width: 20px; height: 20px; display: block; }
 .soon { width: min(520px, calc(100vw - var(--sl) - var(--sr) - 24px)); padding: 28px 20px; text-align: center; font-size: 22px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); --cn: rgba(111,155,189,.95); }
 .soon em { display: block; margin-top: 6px; font-style: normal; font-size: 15px; letter-spacing: .04em; text-transform: none; color: #8f8a78; }
 /* telas baixas (iPhone com barras do Safari): botões continuam ≥ 44 px; ficha menor */
@@ -399,7 +431,7 @@ body.invopen #touch, body.invopen .hud { display: none !important; } /* com o in
     <div class="st" id="stSt"><i data-ic="lung" style="color:var(--sm)"></i><div class="bar" id="stb"><i></i></div><span id="stv">100</span></div>
   </div>
   <div id="topc" class="glass"><canvas id="hcmp" width="460" height="36"></canvas><div id="clock"><i id="clockIc" data-ic="sun"></i><span id="clockTxt">Dia 1 · 08:00</span><em id="street"></em></div></div>
-  <div id="topr"><button type="button" class="mini" id="bInv" aria-label="Inventário (I)" title="Inventário (I)"><i data-ic="bag"></i></button><button type="button" class="mini" id="bMenu" aria-label="Menu" title="Menu"><i data-ic="menu"></i></button><canvas id="mm" width="160" height="160"></canvas></div>
+  <div id="topr"><button type="button" class="mini" id="bInv" aria-label="Inventário (I)" title="Inventário (I)"><i data-ic="bag"></i></button><button type="button" class="mini" id="bMenu" aria-label="Menu" title="Menu"><i data-ic="menu"></i></button><canvas id="vento" width="50" height="50" role="img" aria-label="Vento" title="Vento: a seta aponta para onde ele sopra"></canvas></div>
   <div id="menuPop" hidden>
     <div class="mh"><b>Menu</b><span id="menuInfo"></span></div>
     <button type="button" id="mLight"><i data-ic="light"></i>Lanterna<em id="mLightSt">desligada</em></button>
@@ -407,7 +439,8 @@ body.invopen #touch, body.invopen .hud { display: none !important; } /* com o in
     <button type="button" id="mPause"><i data-ic="pause"></i>Pausar</button>
     <button type="button" id="mClose"><i data-ic="x"></i>Fechar menu</button>
   </div>
-  <div id="cross"></div>
+  <div id="furt" hidden role="img" aria-label="Escondido"><i data-ic="olho"></i><b><u></u></b></div>
+  <div id="cross"></div><div id="hitx"><i></i><i></i><i></i><i></i></div>
   <div id="ponto"></div>
   <div id="msg"></div>
   <div id="feed"></div>
@@ -430,7 +463,6 @@ body.invopen #touch, body.invopen .hud { display: none !important; } /* com o in
     <div><div class="k">Rua mais próxima (OSM)</div><div class="v" id="dRoad"></div></div>
     <div><div class="k">Referências reais mais próximas</div><div class="v" id="dLm"></div></div>
     <div><div class="k">No centro da tela</div><div class="v" id="dLook"></div></div>
-    <div class="row"><button type="button" id="dNorth">Minimapa: gira</button></div>
     <div class="src">Dados: © colaboradores do OpenStreetMap · Overture Maps Foundation · Google Open Buildings (CC BY 4.0) · Microsoft (ODbL) · contém dados Copernicus Sentinel-2 modificados (2026). Usos das lojas: Overture places (Meta, Microsoft, Foursquare). Coordenadas convertidas pela mesma fórmula usada para gerar o mapa.</div>
   </div>
   <div id="pickHint" role="button" aria-label="Usar" hidden></div>
@@ -438,7 +470,7 @@ body.invopen #touch, body.invopen .hud { display: none !important; } /* com o in
   <div id="attrib">© colaboradores do OpenStreetMap · Overture Maps Foundation · Google Open Buildings (CC BY 4.0) · Microsoft (ODbL) · Copernicus Sentinel-2</div>
 </div>
 
-<div id="luneta"><i></i></div><!-- armas-v2: fora do .hud (z 1, abaixo dos controles de toque z 2 e do HUD z 3): os botões continuam visíveis na luneta -->
+<div id="luneta"><i></i><b id="lunVento"></b></div><!-- armas-v2: fora do .hud (z 1, abaixo dos controles de toque z 2 e do HUD z 3): os botões continuam visíveis na luneta -->
 <div id="touch">
   <div id="stickZone"></div>
   <div id="lookZone"></div>
@@ -447,6 +479,7 @@ body.invopen #touch, body.invopen .hud { display: none !important; } /* com o in
   <div class="tb" id="bAtk" aria-label="Atacar"><i class="bi" data-ic="atk"></i></div>
   <div class="tb" id="bJump" aria-label="Pular"><i class="bi" data-ic="jump"></i></div>
   <div class="tb" id="bRun" aria-label="Correr"><i class="bi" data-ic="run"></i></div>
+  <div class="tb" id="bAgachar" aria-label="Agachar"><i class="bi" data-ic="agachar"></i></div>
   <div class="tb hide" id="bBomb" aria-label="Jogar dinamite"><i class="bi" data-ic="dyn"></i><small id="bombN">0</small></div>
   <div class="tb hide" id="bLight" aria-label="Lanterna"><i class="bi" data-ic="light"></i></div>
   <div class="tb fg" id="bMira" aria-label="Mirar"><i class="bi" data-ic="mira"></i></div>
@@ -577,7 +610,7 @@ body.invopen #touch, body.invopen .hud { display: none !important; } /* com o in
       </section>
     </div>
     <div class="paneX" id="paneFab" role="tabpanel" hidden><div id="fabList"></div></div>
-    <div class="paneX" id="paneHab" role="tabpanel" hidden><div class="pnl soon">Habilidades<em>Em breve.</em></div></div>
+    <div class="paneX" id="paneHab" role="tabpanel" hidden><div id="habList"></div></div>
     <div id="invMsg" role="status"></div>
   </div>
 </div>

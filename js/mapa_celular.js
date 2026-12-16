@@ -2,7 +2,7 @@
 // e o app Mapa em retrato. A tela é um canvas (desenhado aqui) usado como textura do aparelho; tocar/clicar no aparelho vira coordenada
 // da tela por raio. Fundo: mundo nítido (FUNDO_CEL = 'nenhum'); 'leve' = desfoque leve só na periferia (comparação).
 // Com o celular aberto o jogador anda devagar (45%), não corre, não ataca, não mira; zumbis continuam atacando.
-// Abrir/fechar: item Celular na barra rápida ou na ficha (USAR), tecla M (PC), toque no minimapa, botão ✕, Esc (PC).
+// Abrir/fechar: item Celular na barra rápida ou na ficha (USAR), tecla M (PC), botão ✕, Esc (PC). (maos-v28: o minimapa saiu da tela.)
 // Apps: registrarApp({ id, nome, sub(cel) → texto, icone(g, cx, cy, r), criar(cel) }) — hoje só o Mapa.
 // Modo de revisão (PRIVADO do dono): endereço com ?revisao=1 → o Mapa mostra números dos prédios e zonas vazias (mapa_dados.js).
 // Sem ?revisao=1 nada disso é calculado nem desenhado.
@@ -90,7 +90,7 @@ export class MapaCelular {
     fx.addEventListener('click', (e) => { e.stopPropagation(); this.fechar(); });
     for (const ev of ['touchstart', 'touchmove', 'touchend', 'mousedown', 'wheel', 'contextmenu']) raiz.addEventListener(ev, (e) => { if (ev === 'contextmenu') e.preventDefault(); e.stopPropagation(); }, { passive: ev === 'wheel' || ev.startsWith('touch') ? true : undefined });
     this._ponteiros();
-    // minimapa: tocar abre/fecha (com o aparelho desenhado no canto)
+    // minimapa: tocar abre/fecha (com o aparelho desenhado no canto) — maos-v28: não há mais minimapa na tela (#mm), fica só se voltar
     const mm = $('mm');
     if (mm) { const b = el('i', 'cel-mm', $('topr')); b.innerHTML = SVG_CEL; b.hidden = true; this.mmBadge = b; mm.setAttribute('aria-label', 'Abrir o celular (mapa)'); mm.title = 'Celular: mapa (M)';
       mm.addEventListener('click', (e) => { e.preventDefault(); if (this.G.running) this.alternar(); });
@@ -123,7 +123,7 @@ export class MapaCelular {
     if (!ok && P) U.world.spawn('celular', 1, P.pos.x + 0.6, 0, P.pos.z + 0.4);
     if (ok) { const k = U.atalhos.findIndex(a => !a), idx = U.inv.slots.findIndex(s => s && s.id === 'celular'); if (k >= 0 && idx >= 0) U.atalhos[k] = { u: U.inv.slots[idx].uid }; }
     U.save(); U.render?.(); this.G.hud?.hotbar?.(true); gravar(KEY_DADO, '1');
-    this.G.toast(ok ? 'Você achou um celular: tecla M ou toque no minimapa para ver o mapa.' : 'Um celular caiu aos seus pés (mochila cheia).', 4);
+    this.G.toast(ok ? 'Você achou um celular: toque nele na barra rápida (ou tecla M) para ver o mapa.' : 'Um celular caiu aos seus pés (mochila cheia).', 4);
   }
   alternar() { if (this.aberto) this.fechar(); else this.abrir(); }
   abrir() {
@@ -371,7 +371,7 @@ export class MapaCelular {
     g.globalAlpha = 1;
   }
   _minimapa(H, p) {
-    if (!this.marcas.length) return;
+    if (!this.marcas.length || !H.mm) return; // maos-v28: sem minimapa na tela
     const g = H.mm, S = g.canvas.width, R = S / 2, range = 90, sc = R / range;
     g.save(); g.translate(R, R); g.rotate(H.northUp ? 0 : p.yaw);
     for (const m of this.marcas) { const dx = m.x - p.pos.x, dz = m.z - p.pos.z; if (dx * dx + dz * dz > range * range) continue;

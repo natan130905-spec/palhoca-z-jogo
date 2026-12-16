@@ -30,7 +30,7 @@ export class Diag {
     this.labels = []; this.copyTxt = '';
     $('dCopy').addEventListener('click', () => this.copy());
     $('dGo').addEventListener('click', () => this.openList());
-    $('dNorth').addEventListener('click', () => { const h = this.g.hud; h.northUp = !h.northUp; $('dNorth').textContent = 'Minimapa: ' + (h.northUp ? 'norte fixo' : 'gira'); });
+    $('dNorth')?.addEventListener('click', () => { const h = this.g.hud; h.northUp = !h.northUp; $('dNorth').textContent = 'Minimapa: ' + (h.northUp ? 'norte fixo' : 'gira'); });
     $('tpClose').addEventListener('click', () => this.closeList());
     $('tpSearch').addEventListener('input', () => this.fillList());
     $('bDiag').addEventListener('touchstart', (e) => { e.preventDefault(); this.toggle(); }, { passive: false });

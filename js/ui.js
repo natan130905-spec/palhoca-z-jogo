@@ -1,4 +1,4 @@
-// Entrada (toque, teclado e mouse), HUD e minimapa.
+// Entrada (toque, teclado e mouse) e HUD (o minimapa saiu da tela no maos-v28: o mapa é o do celular).
 import { icon, itemIcon } from './icons.js';
 import { ITEMS, CATS } from './items.js';
 const $ = (id) => document.getElementById(id);
@@ -40,6 +40,7 @@ export class Input {
       if (e.code === 'KeyE') this.use = true;
       if (e.code === 'KeyR') this.reload = true;
       if (e.code === 'KeyX') this.tipoMun = true;
+      if (e.code === 'KeyC' && !e.repeat) this.teclaC = true; // integracao-6: C correndo = deslizar (parkour-v1), senão agachar liga/desliga (zumbis-v1) — decide o player.js
       this._keys();
     });
     addEventListener('keyup', (e) => { this.keys[e.code] = false; this._keys(); });
@@ -133,6 +134,7 @@ export class Input {
       const pend = (e) => { for (const t of e.changedTouches) if (t.identifier === pid) { pid = null; el.classList.remove('press'); if (!moved && e.type === 'touchend' && this.enabled) this.use = true; } };
       el.addEventListener('touchend', pend); el.addEventListener('touchcancel', pend); }
     btn('bBomb', () => this.bomb = true);
+    btn('bAgachar', () => { this.agachar = true; }); // zumbis-v1: agachar liga/desliga (o destaque segue o jogador, HUD.update)
     btn('bLight', () => { this.light = true; });
     // CORRER (cidade parte 2): toque curto liga/desliga (como antes); segurar = corre enquanto o dedo estiver no botão. Pode segurar
     // CORRER com um dedo e apertar ATACAR com outro: um botão não mexe no outro (cada um segue o seu próprio toque).
@@ -145,7 +147,8 @@ export class Input {
 export class HUD {
   constructor(world, groundImg) {
     this.world = world; this.img = groundImg;
-    this.mm = $('mm').getContext('2d');
+    // maos-v28: o minimapa saiu da tela (o mapa é o do celular, mapa_celular.js); this.mm fica null e só a seta do vento é desenhada (#vento)
+    const mm = $('mm'), vt = $('vento'); this.mm = mm ? mm.getContext('2d') : null; this.vt = vt ? vt.getContext('2d') : null;
     this.t = 0; this.streetT = 0; this.msgT = 0; this.fpsT = 0; this.frames = 0;
     this.feedEl = $('feed'); this.cross = $('cross');
     this.cmp = $('hcmp').getContext('2d'); this.menuOpen = false; this.darkT = 0; this.indoor = false; this.hotKey = '';
@@ -192,7 +195,11 @@ export class HUD {
     const d = document.createElement('div'); d.textContent = text; this.feedEl.appendChild(d);
     setTimeout(() => d.remove(), 3500); while (this.feedEl.children.length > 4) this.feedEl.firstChild.remove();
   }
-  hit() { this.cross.classList.add('hit'); clearTimeout(this._ht); this._ht = setTimeout(() => this.cross.classList.remove('hit'), 120); }
+  hit(morte) { this.cross.classList.add('hit'); clearTimeout(this._ht); this._ht = setTimeout(() => this.cross.classList.remove('hit'), 120);
+    // maos-v26: marcador de acerto — X branco rápido; vermelho quando mata (visível também mirando e na luneta)
+    const x = this._hx || (this._hx = document.getElementById('hitx')); if (!x) return; this.hitN = (this.hitN || 0) + 1; this.hitMorte = !!morte;
+    x.classList.remove('on', 'morte'); void x.offsetWidth; x.classList.add('on'); if (morte) x.classList.add('morte');
+    clearTimeout(this._hxt); this._hxt = setTimeout(() => x.classList.remove('on', 'morte'), morte ? 260 : 160); }
   weapon(p, W) {
     const f = p.w === 2 && p.fogo ? p.fogo.info() : null; // armas-v2: arma de fogo equipada (nome, carregadas/capacidade, reserva, tipo)
     document.body.classList.toggle('fogo', !!f); if (!f) { const bm = $('bMira'); if (bm) bm.classList.remove('on'); }
@@ -220,6 +227,16 @@ export class HUD {
     const dark = night || ck.phase === 'Pôr do sol' || ck.phase === 'Amanhecer' || ck.phase === 'Madrugada' || this.indoor;
     this._w('lHide', !(dark || p.light), (v) => E.bLight.classList.toggle('hide', v)); this._w('lOn', !!p.light, (v) => E.bLight.classList.toggle('on', v));
     if (this.menuOpen) this._menuInfo();
+    // zumbis-v1: quanto você foi notado (olho: some calmo e de pé; cinza agachado sem ninguém notar; amarelo desconfiado; vermelho visto)
+    { const n = zombies ? zombies.notado || 0 : 0, ag = !!p.agachado, nv = n >= 1 ? 3 : n >= 0.3 ? 2 : n > 0.05 ? 1 : 0;
+      const el = E.furt || (E.furt = $('furt')), fi = E.furtI || (E.furtI = el && el.querySelector('u'));
+      if (el) { this._w('fV', !(ag || nv > 0), (v) => el.hidden = v); this._w('fN', nv, (v) => { el.className = 'n' + v; el.setAttribute('aria-label', ['Escondido', 'Quase notado', 'Desconfiado', 'Visto'][v]); });
+        this._w('fK', Math.round(Math.min(1, n) * 20) / 20, (v) => fi && (fi.style.transform = `scaleX(${v})`)); }
+      this._w('agOn', ag, (v) => E.bAg ? E.bAg.classList.toggle('on', v) : (E.bAg = $('bAgachar')) && E.bAg.classList.toggle('on', v)); }
+    if (game.vento && document.body.classList.contains('luneta')) { const V = game.vento, el = this._lunV || (this._lunV = $('lunVento'));
+      // seta em relação à câmera (8 direções) + força com 1 casa
+      const tx = V.v.x * Math.cos(p.yaw) - V.v.z * Math.sin(p.yaw), ty = V.v.x * Math.sin(p.yaw) + V.v.z * Math.cos(p.yaw), k = Math.round((Math.atan2(tx, -ty) / (Math.PI / 4) + 8)) % 8;
+      if (el) this._w('lunV', V.forca < 0.6 ? 'Vento calmo' : `Vento ${'↑↗→↘↓↙←↖'[k]} ${V.forca.toFixed(1).replace('.', ',')} m/s`, (v) => el.textContent = v); }
     this.frames++; this.fpsT += real;
     if (this.fpsT > 1) { const f = game.prof; $('fps').textContent = `${Math.round(this.frames / this.fpsT)} fps` + (game.debug ? ` · fís ${f.phys.toFixed(1)} mundo ${f.world.toFixed(1)} zumb ${f.zomb.toFixed(1)} hud ${f.misc.toFixed(1)} render ${f.render.toFixed(1)} ms · ${game.world.debrisCount} destroços · colisões ${game.world.cells.filter(c => c.loaded).length} setores, fila ${game.world.sstat.pending}, fatia ${game.world.sstat.last.toFixed(1)} ms` : ''); this.frames = 0; this.fpsT = 0; }
     this.streetT -= dt;
@@ -248,7 +265,25 @@ export class HUD {
     }
     g.globalAlpha = 1; g.fillStyle = '#e8b923'; g.beginPath(); g.moveTo(W / 2, 26); g.lineTo(W / 2 - 7, 36); g.lineTo(W / 2 + 7, 36); g.closePath(); g.fill();
   }
+  // maos-v26: VENTO (vento.js) — seta pequena (maos-v28: no quadrado #vento do topo direito, onde era o minimapa), apontando para onde o vento sopra em relação à
+  // câmera (para cima = para a frente); 1 a 3 riscos na cauda = fraco/médio/forte; calmo = só um ponto. Na luneta: força em m/s.
+  _vento(g, S, p) {
+    const V = this.game?.vento; if (!V) return;
+    const n = V.nivel(), cx = 25, cy = S - 25, sy = Math.sin(p.yaw), cy0 = Math.cos(p.yaw);
+    g.save(); g.translate(cx, cy); g.fillStyle = 'rgba(0,0,0,.55)'; g.beginPath(); g.arc(0, 0, 18, 0, 6.283); g.fill();
+    g.strokeStyle = g.fillStyle = 'rgba(233,228,212,.92)'; g.lineWidth = 2.6; g.lineCap = 'round';
+    if (n === 0) { g.beginPath(); g.arc(0, 0, 2.6, 0, 6.283); g.fill(); g.restore(); return; }
+    // direção na tela: frente = (−sen yaw, −cos yaw), direita = (cos yaw, −sen yaw) no chão (x leste, z sul)
+    const fx = -sy, fz = -cy0, rx = cy0, rz = -sy, wx = V.v.x, wz = V.v.z, tx = wx * rx + wz * rz, ty = -(wx * fx + wz * fz);
+    g.rotate(Math.atan2(tx, -ty)); // 0 = para cima
+    g.beginPath(); g.moveTo(0, 11); g.lineTo(0, -8); g.stroke();
+    g.beginPath(); g.moveTo(0, -13); g.lineTo(-6, -5); g.lineTo(6, -5); g.closePath(); g.fill();
+    for (let i = 0; i < n; i++) { const y = 11 - i * 4.5; g.beginPath(); g.moveTo(0, y); g.lineTo(5, y + 3.5); g.stroke(); }
+    g.restore();
+  }
   _mini(p, zombies) {
+    if (this.vt) { this.vt.clearRect(0, 0, this.vt.canvas.width, this.vt.canvas.height); this._vento(this.vt, this.vt.canvas.width, p); } // maos-v28: vento no botão próprio
+    if (!this.mm) return;
     const g = this.mm, S = this.mm.canvas.width, R = S / 2, W = this.world.W, H = this.world.H;
     const range = 90; // metros do centro à borda
     const iw = this.img.width, ih = this.img.height, ppm = iw / W;

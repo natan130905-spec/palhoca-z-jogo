@@ -1,4 +1,5 @@
 // Palhoça Z — inicialização, ciclo dia/noite, loop principal e qualidade adaptativa.
+import { RUIDO } from './zumbi_sentidos.js'; // zumbis-v1
 import * as THREE from 'three';
 import RAPIER from 'rapier';
 import { World } from './world.js';
@@ -15,11 +16,13 @@ import { GameClock } from './clock.js';
 import { Interact } from './interact.js';
 import { InventoryUI } from './invui.js';
 import { BuildMode } from './build.js';
-import { installAtmos, atmosUpdate, atmosQuadro } from './atmos.js';
+import { installAtmos, atmosUpdate, atmosQuadro, ATM } from './atmos.js';
+import { Vento } from './vento.js';
 import { BR_FILES, HOUSE_GLOW } from './houses.js';
 import { Marcos } from './marcos.js';
 import { Praca } from './praca.js';
 import { carregarCidade } from './cidade_p1.js';
+import { Apocalipse, modoApocalipse } from './apocalipse.js'; // apocalipse-v1: cidade abandonada (camada de decoração; ?apoc=0 desliga)
 import { carregarModelosP2 } from './kit_moveis.js';
 import { qualidade, adaptJanela, periodoTela } from './qualidade.js';
 import { AjusteVisual } from './ajuste.js';
@@ -31,6 +34,13 @@ import { ArmaFogo } from './armas_jogo.js';
 import { ObjetosMao } from './objetos_mao.js'; // maos-v24: taco, marreta e itens de mão v28
 import { IDS_ACESSORIOS } from './acessorios.js';
 import { MapaCelular } from './mapa_celular.js'; // mapa-v1: item Celular (app Mapa)
+import { Historia } from './historia/historia.js'; // historia-v1: abertura, rádio/missões, base, zumbis com nome
+import { Sobrevivencia } from './sobrevivencia/sobrev.js'; // sobrevivencia-v1: revistar móveis, cozinhar, vômito, base
+import { Veiculos } from './veiculos.js'; // veiculos-v1: carros dirigíveis
+const moonLuz = (el) => Math.max(0, Math.min(1, -el * 3)); // lua alta: um pouco de luz para os zumbis
+
+import { Mina } from './mineracao/terreno.js'; import { Ferramentas } from './mineracao/ferramentas.js'; // mineracao-v1: cavar o chão (pá/picareta)
+import { registrarPecasMin } from './mineracao/receitas_min.js'; import { SonsInv, ligarInventario } from './mineracao/sons_inv.js'; import { Fabricacao } from './mineracao/fabricacao.js'; // mineracao-v1
 
 const $ = (id) => document.getElementById(id);
 // armas-v2: munição de outros calibres nas caixas de madeira: [item, mínimo] (sorteia mínimo..2×mínimo−1)
@@ -219,6 +229,11 @@ class Game {
     this.mats = makeMaterials(window.__pz.tex, Q, r, groundTex, map.size[0], map.size[1]);
     this.skySys = new SkySystem(scene, r, Q);
     this.time = 0; this.shakeA = 0;
+    // maos-v26: vento global (balística + vento visual). ?vento=<semente> fixa a sequência; ?vento=<graus>,<m/s> fixa direção e força (testes)
+    { let q = null; try { q = new URLSearchParams(location.search).get('vento'); } catch (e) {}
+      const fx = q && q.includes(',') ? q.split(',').map(Number) : null;
+      this.vento = new Vento(q && !fx ? (+q | 0) : (Math.random() * 1e9) | 0);
+      if (fx && fx.every(Number.isFinite)) this.vento.fixo = { dir: fx[0] * Math.PI / 180, forca: Math.max(0, fx[1]) }; }
     this.debug = location.hash === '#debug';
     addEventListener('keydown', (e) => { if (e.code === 'KeyP' && this.diag && this.running) this.diag.toggle(); if (e.code === 'Escape' && this.diag?.modal) this.diag.closeList(); });
     const game = this;
@@ -226,7 +241,7 @@ class Game {
     this.roads = buildRoads(this.world, scene, null, Q, this.mats);
     this.zombies = new Zombies({ scene, rw, R: RAPIER, world: this.world, game, Q, audio: this.audio, fx: this.fx });
     this.input = new Input(canvas, mobile);
-    this.input.onLock = (l) => { if (!l && !mobile && this.running && !this.player.dead && !this.diag?.modal && !(this.ajuste?.aberto && !this.ajuste.minimizado) && !this.invUI?.open && !this.hud?.menuOpen && !this.celular?.aberto && !this.build?.active && !this.build?.recentEsc()) this.pause(); };
+    this.input.onLock = (l) => { if (!l && !mobile && this.running && !this.player.dead && !this.diag?.modal && !(this.ajuste?.aberto && !this.ajuste.minimizado) && !this.invUI?.open && !this.hud?.menuOpen && !this.celular?.aberto && !this.build?.active && !this.build?.recentEsc() && !this.sobrev?.ocupado && !this.veiculos?.atual && !document.getElementById('vEscolha')) this.pause(); }; // sobrevivencia-v1 · veiculos-v1: dirigindo no PC o cursor fica livre
     this.hud = new HUD(this.world, window.__pz.mini || img); this.hud.game = this;
     this.player = new Player({ camera: cam, scene, rw, R: RAPIER, world: this.world, zombies: this.zombies, game, input: this.input, audio: this.audio, fx: this.fx, vmScene: this.vmScene });
     this.diag = new Diag(this, window.__pz.landmarks, mobile);
@@ -234,9 +249,13 @@ class Game {
     this.interact = new Interact(this, mobile);
     this.celular = new MapaCelular(this, mobile); // mapa-v1
     this.build = new BuildMode(this, mobile);
+    this.sobrev = new Sobrevivencia(this, mobile); // sobrevivencia-v1 (antes do restart: o save do inventário carrega o estado dela)
     this.marcos = new Marcos(this); // marcos 3D de Palhoça (carregam só perto)
     try { this.praca = new Praca(this, window.__pz.praca); } catch (e) { console.error('praça', e); this.praca = null; } // Etapa 6: praça e lojas em volta
     try { this.piso = new PisoVisual(this.world, this.praca); } catch (e) { console.error('piso', e); this.piso = null; } // escala-v1: pés no piso desenhado (casas/praça)
+    { const ma = modoApocalipse(); this.apoc = null; if (ma) try { this.apoc = new Apocalipse(this, ma); } catch (e) { console.error('apocalipse', e); this.apoc = null; } } // apocalipse-v1 (só lê o mundo)
+    try { this.mina = new Mina(this); this.ferramentas = new Ferramentas(this); this.sobrev.extras.push(this.mina, this.ferramentas); } catch (e) { console.error('mineracao', e); this.mina = null; this.ferramentas = null; } // mineracao-v1 (antes do restart: o save traz os buracos)
+    try { registrarPecasMin(); this.sonsInv = new SonsInv(this); ligarInventario(this.invUI, this.sonsInv); this.fab = new Fabricacao(this); } catch (e) { console.error('mineracao: fabricação/sons', e); } // mineracao-v1: peças de pedra/forno, aba Fabricação com desenhos, sons do inventário
     if (location.hash === '#diag') this.diag.toggle(true);
     this.ajuste = new AjusteVisual(this, mobile); // Ajuste Visual (Etapa 4b): sem ajustes não muda nada na imagem
     this.visao = new Visao(this, level, mobile); // Personagem V1: campo de visão, desfoque lateral, nariz e ombros (desenhados por último)
@@ -256,7 +275,10 @@ class Game {
     if (location.hash !== '#captura') this.diretor.ligado = $('dirSel').value === '1'; // escolha feita no menu antes de jogar vale mesmo sem localStorage
     $('dirSel').value = this.diretor.ligado ? '1' : '0'; // menu = estado real (#captura começa desligado sem gravar no aparelho)
     if (location.hash === '#visual') this.ajuste.abrir();
+    try { this.historia = new Historia(this); } catch (e) { console.error('historia', e); this.historia = null; } // historia-v1
+    try { this.veiculos = /[?&]veic=0\b/.test(location.search) ? null : new Veiculos(this); } catch (e) { console.error('veiculos', e); this.veiculos = null; } // veiculos-v1 (antes do restart: o save dos carros vem junto do inventário)
     this.restart(true);
+    try { this.historia?.iniciar(); } catch (e) { console.error('historia', e); }
     if (retorno) { this._voltar(retorno); retorno = null; avisoGrafico(false); } // grafico-pausa: mesmo ponto de antes de recarregar
     addEventListener('resize', () => this.resize());
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.saveClock(); if (document.hidden && this.running) this.pause(); });
@@ -351,7 +373,14 @@ class Game {
   }
 
   // ------------------------------------------------- eventos usados pelos módulos
-  noise(p, r) { this.zombies.noise({ x: p.x, z: p.z }, r); }
+  // zumbis-v1: barulho com tipo (op.tipo 'passo' | 'tiro' | 'golpe' | …; op.jogador = vem do jogador). Fonte a menos de 4 m do jogador
+  // dentro de casa = abafada (DENTRO). Raios e queda em zumbi_sentidos.js.
+  noise(p, r, op = {}) { const P = this.player; const dentro = op.dentro ?? (!!this.hud?.indoor && !!P && Math.hypot(p.x - P.pos.x, p.z - P.pos.z) < 4);
+    this.zombies.noise({ x: p.x, y: p.y, z: p.z }, r, { ...op, dentro }); }
+  // zumbis-v1: cada passo do jogador faz um barulhinho (agachado quase nada; correndo bem mais; pouso de pulo)
+  passo(tipo) { const P = this.player; if (!P || P.dirigindo) return; const R = RUIDO;
+    const r = tipo === 'pouso' ? R.pouso : P.agachado ? R.passoAgachado : P.running ? R.passoCorrer : R.passoAndar * (0.55 + 0.45 * (P.ml ?? 1));
+    this.passos = (this.passos || 0) + 1; this.zombies.noise({ x: P.pos.x, y: P.pos.y + 0.2, z: P.pos.z }, r, { tipo: 'passo', jogador: true, dentro: !!this.hud?.indoor }); } // direto (não passa pelo game.noise: testes que contam barulhos não veem passos)
   shake(a, from) {
     if (from) { const d = Math.hypot(from.x - this.camera.position.x, from.z - this.camera.position.z); a *= Math.max(0, 1 - d / 60); }
     this.shakeA = Math.min(0.6, this.shakeA + a);
@@ -363,7 +392,7 @@ class Game {
     this.shakeA = Math.max(0, this.shakeA - dt * 1.5);
   }
   toast(t, d) { this.hud?.toast(t, d); }
-  hitMarker() { this.hud.hit(); }
+  hitMarker(morte) { this.hud.hit(morte); }
   flashHurt() { this.hud.hurt(); }
   hudWeapon() { if (this.hud && this.player) this.hud.weapon(this.player, WEAPONS[this.player.w]); }
   hasWeapon(i) { return this.invUI ? this.invUI.hasWeapon(i) : true; }
@@ -383,11 +412,12 @@ class Game {
   explosion(p) {
     this.fx.explosion(p, 6); this.audio.boom(p);
     this.world.explode(p, 6.5, 130);
+    this.sobrev?.base?.explode(p, 6.5, 130); // sobrevivencia-v1: peças da base
     this.zombies.explode(p, 7.5, 170);
     const d = p.distanceTo(this.camera.position);
     if (d < 7) this.player.hurt(Math.round((1 - d / 7) * 75));
     this.shake(0.9 * Math.max(0.1, 1 - d / 50));
-    this.noise(p, 130);
+    this.noise(p, RUIDO.explosao, { tipo: 'tiro' }); // zumbis-v1: era 130 m sem queda
   }
   gameOver() {
     this.running = false; this.input.enabled = false;
@@ -411,6 +441,7 @@ class Game {
     const W = this.weather, STD = this.Q.level >= 1, tod = this.clock.tod;
     const el = Math.sin((tod - 0.25) * Math.PI * 2);           // altura do sol (-1..1)
     const day = THREE.MathUtils.smoothstep(el, -0.12, 0.15);
+    this.luzZumbi = Math.min(1, day * (1 - W.dark * 0.5) + moonLuz(el) * 0.15); // zumbis-v1: quanto os zumbis enxergam (0 noite escura → 1 dia)
     const dusk = Math.max(0, 1 - Math.abs(el) * 4) * (1 - W.dark);
     const moonK = THREE.MathUtils.smoothstep(-el, 0.05, 0.35) * (1 - W.dark * 0.6) * (1 - W.cover * 0.4); // lua alta quando o sol está baixo
     // cor da neblina = cor do horizonte; à noite fica azulada e não chega ao preto (dá para enxergar)
@@ -472,6 +503,7 @@ class Game {
     const dt = Math.min(real, 1 / 20);
     this.time += dt;
     atmosQuadro(dt); // Etapa 7 · L0: relógio visual pzTempo (nunca volta) + vento pzWind, 1× por quadro; não toca no dia/noite
+    this.vento.quadro(dt); if (ATM.tempo.y < 0.5) this.vento.visual(ATM.wind); // maos-v26: vento da balística (vento.js) manda no vento visual (tempo congelado das capturas: não mexe)
     this._sky(dt);
     const pf = this.prof, T = () => performance.now();
     let t0 = T();
@@ -481,16 +513,18 @@ class Game {
     this.world.interiores.tick(this.player.pos.x, this.player.pos.z, real * 1000); // Etapa 5: plantas perto (fatia ≤ 1,5 ms)
     this.player.hold = !this.world.ready;
     if (this.invUI.open || this.hud.menuOpen) this.invUI._block(); if (this.diag.modal) this.diag._block(); this.celular.antesDoJogador(); // mapa-v1: celular aberto = sem ataque/mira/pulo/corrida
+    this.sobrev.antesDoJogador(); // sobrevivencia-v1: construção da base/menu consomem USAR/clique antes do jogador
     this.build.update(real); // modo de construção: consome USAR/clique antes do jogador // telas abertas: bloqueia antes do movimento
     if (this.player.hold) { this.holdT = (this.holdT || 0) + real; if (this.holdT > 0.15) this.toast('Preparando área…', 0.3); } else this.holdT = 0;
     let tS = T(); pf.stream = (pf.stream || 0) * 0.95 + (tS - t0) * 0.05; t0 = tS;
     // passo fixo + interpolação: o jogador anda DENTRO de cada passo de física de 1/60 s e a câmera é desenhada entre os
     // dois últimos passos (alfa = fração do passo seguinte). Em telas de 90/120/144 Hz não há mais quadro com a câmera parada.
     this.player.update(dt);
+    this.veiculos?.antes(dt); // veiculos-v1: pedais/volante → controles do carro
     this.acc += dt; let steps = 0;
     // tolerância de 0,1 ms: numa tela de 60 Hz o acumulador fica exatamente na divisa de 1/60 e o arredondamento faria o
     // alfa pular entre ~0 e ~1 (câmera repetida num quadro e dobrada no outro)
-    while (this.acc >= 1 / 60 - 1e-4 && steps < 3) { this.player.step(1 / 60); this.rw.step(); this.acc -= 1 / 60; steps++; }
+    while (this.acc >= 1 / 60 - 1e-4 && steps < 3) { this.player.step(1 / 60); this.veiculos?.passo(1 / 60); this.rw.step(); this.acc -= 1 / 60; steps++; }
     if (steps === 3) this.acc = Math.min(this.acc, 1 / 60 - 1e-4);
     this.stepsLast = steps;
     this.player.late(dt, this.acc * 60);
@@ -499,16 +533,20 @@ class Game {
     let t2 = T(); pf.world = pf.world * 0.95 + (t2 - t1) * 0.05;
     this.zombies.update(dt, this.player, this.Q.viewDist);
     let t3 = T(); pf.zomb = pf.zomb * 0.95 + (t3 - t2) * 0.05;
+    this.historia?.update(dt); // historia-v1: missões, sobreviventes, cena de abertura (câmera própria antes da visibilidade do mundo)
+    this.veiculos?.quadro(dt); // veiculos-v1: modelos perto, fumaça, barulho do motor, painel
     this.fx.update(dt);
     this.marcos.update(real, this.player.pos.x, this.player.pos.z, this.scene.fog.far + 10);
     if (this.praca) this.praca.update(real, this.camera.position, this.scene.fog.far + 10, this.clock.isNight);
     this.world.updateVisibility(this.camera, this.scene.fog.far + 10);
+    if (this.apoc) this.apoc.update(this.camera, real); // apocalipse-v1: gera aos poucos por setor e desenha só perto
     { const cp = this.camera.position, vd = this.scene.fog.far + 60; for (const m of this.roads.meshes) { const bs = m.geometry.boundingSphere; m.visible = Math.hypot(bs.center.x - cp.x, bs.center.z - cp.z) - bs.radius < vd; } }
     this.hud.update(dt, this.player, this, this.zombies, real);
     this.celular.update(real); // mapa-v1
     this.diag.update(real);
     this.invUI.update(dt, this.time);
     this.interact.update(dt);
+    this.sobrev.update(dt); // sobrevivencia-v1: barra de revista/cozinha, vômito (mexe na câmera depois do jogador)
     this.diretor.tick();
     let t4 = T();
     this._render();
@@ -524,13 +562,14 @@ class Game {
     }
     const aj = this.ajuste; aj?.antesDoDesenho(r); // contagem de chamadas só com o painel aberto
     r.clear(); r.render(this.scene, this.camera);
-    this.visao?.desenharAntes(r); // Personagem V1b: ombros 3D logo depois do mundo (a arma fica na frente)
+    const v3p = this.veiculos?.atual && this.veiculos.camModo; // veiculos-v1: 3ª pessoa no carro = sem ombros/nariz da 1ª pessoa
+    if (!v3p) this.visao?.desenharAntes(r); // Personagem V1b: ombros 3D logo depois do mundo (a arma fica na frente)
     r.clearDepth();
     this.vmCam.position.copy(this.camera.position); this.vmCam.quaternion.copy(this.camera.quaternion);
-    { const P = this.player, f = 65 + (P && P.w === 2 && P.fogo && P.fogo.fovSoco ? P.fogo.fovSoco() : 0); if (Math.abs(this.vmCam.fov - f) > 1e-3) { this.vmCam.fov = f; this.vmCam.updateProjectionMatrix(); } } // maos-v25: soco de FOV da arma no contato
+    { const P = this.player, f = this.veiculos?.atual && !this.veiculos.camModo ? this.camera.fov : 65 + (P && P.w === 2 && P.fogo && P.fogo.fovSoco ? P.fogo.fovSoco() + P.fogo.fovMira() : 0); /* maos-v27: + janela da mira */ if (Math.abs(this.vmCam.fov - f) > 1e-3) { this.vmCam.fov = f; this.vmCam.updateProjectionMatrix(); } } // maos-v25: soco de FOV da arma no contato · veiculos-v1: dirigindo em 1ª pessoa, mãos no volante = mesma projeção do mundo
     r.render(this.vmScene, this.vmCam);
     aj?.depoisDoDesenho(r); // leitura reduzida da tela (medirTela), na mesma tarefa do desenho
-    this.visao?.desenhar(r); // Personagem V1: desfoque/névoa lateral, ombros e nariz por cima de tudo (depois da leitura do Ajuste/Diretor)
+    if (!v3p) this.visao?.desenhar(r); // Personagem V1: desfoque/névoa lateral, ombros e nariz por cima de tudo (depois da leitura do Ajuste/Diretor)
   }
   // resolução dinâmica com histerese. Mede o período da tela (10% mais curtos dos últimos 120 quadros, no máximo 16,7 ms) e a média de cada
   // janela de 1 s. Desce 0,1 só depois de 3 janelas seguidas lentas; sobe 0,1 depois de 2 janelas seguidas rápidas. No máximo 1 troca a

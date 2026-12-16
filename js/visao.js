@@ -167,7 +167,7 @@ export class Visao {
   desenharAntes(r) {
     if (!this.ligado) return;
     const t0 = performance.now();
-    this.corpo.mostrarOmbros = this.ombros && !this.g.player?.maos; this.corpo.mostrarNariz = this.nariz && !this.g.player?.fogo?._lun; // V2: com os braços, os ombros são os deles (maos.js)
+    this.corpo.mostrarOmbros = this.ombros && !this.g.player?.maos; this.corpo.mostrarNariz = this.nariz && !this.g.player?.fogo?._lun && !this.g.player?.dirigindo; // V2: com os braços, os ombros são os deles (maos.js)
     this.corpo.antes(r);
     this.custo.ms += performance.now() - t0;
   }
@@ -189,7 +189,7 @@ export class Visao {
       }
       r.render(this.scene, this.cam);
     }
-    this.corpo.mostrarNariz = this.nariz && !this.g.player?.fogo?._lun; // armas-v2: olhando pela luneta, sem nariz (o zoom 4x o aumentava)
+    this.corpo.mostrarNariz = this.nariz && !this.g.player?.fogo?._lun && !this.g.player?.dirigindo; // armas-v2: olhando pela luneta, sem nariz (o zoom 4x o aumentava)
     this.corpo.depois(r);
     this.custo.ms += performance.now() - t0; this.custo.n++;
     if (this.custo.n > 600) { this.custo.ms /= 2; this.custo.n /= 2; }

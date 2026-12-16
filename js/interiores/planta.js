@@ -86,7 +86,10 @@ export function descrever(W, b) {
     sm /= k || 1;
     const abre = [];
     for (let f = 0; f < F; f++) { const o = []; for (let p = 0; p < ns; p++) { const id = ids[p * F + f], tc = i.t0 + WT + (p + 0.5) * sl;
-        if (id < 0) o.push([tc - sl / 2, tc + sl / 2]); else if (W.chunks[id].t === 'door') o.push([tc - 0.2 * sl, tc + 0.2 * sl]); }
+        if (id < 0) o.push([tc - sl / 2, tc + sl / 2]); else if (W.chunks[id].t === 'door') o.push([tc - 0.2 * sl, tc + 0.2 * sl]);
+        else if (W.chunks[id].cortePorta) { // destroco-v1: painel cortado atrás da porta externa — o corte é um vão (nada pendurado/encostado nele)
+          const c = W.chunks[id], ct = L(c.x, c.z)[1], a0 = ct - c.sx / 2, a1 = ct + c.sx / 2;
+          if (a0 - (tc - sl / 2) > 0.02) o.push([tc - sl / 2, a0]); if (tc + sl / 2 - a1 > 0.02) o.push([a1, tc + sl / 2]); } }
       abre.push(o); }
     d.inner = { s: sm, abre, sl, ns };
   }

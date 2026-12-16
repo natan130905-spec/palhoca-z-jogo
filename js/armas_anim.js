@@ -49,7 +49,7 @@ export function prepararPartes(mt, id) {
   const partes = {}; for (const n of nomes) partes[n] = { malhas: [], M: new THREE.Matrix4(), vis: true };
   const base = [];
   for (const mesh of [...mt.grupo.children]) {
-    if (!mesh.isMesh) continue; const g = mesh.geometry;
+    if (!mesh.isMesh || mesh.userData.semPartes) continue; const g = mesh.geometry; // maos-v27: a mira com janela não é peça móvel
     if (!g.index) { const n = g.attributes.position.count, a = new (n > 65535 ? Uint32Array : Uint16Array)(n); for (let i = 0; i < n; i++) a[i] = i; g.setIndex(new THREE.BufferAttribute(a, 1)); }
     const idx = g.index.array, P = g.attributes.position, FX = mesh.userData.faixas || {};
     const fxs = []; nomes.forEach((n, i) => { for (const [a, c] of FX[n] || []) if (i === 0 || nos.has(n)) fxs.push([a, c, i]); });

@@ -3,7 +3,8 @@
 // materiais da destruição existente), recarga por pente ou bala a bala sem perder munição, barulho pelo evento `noise` que já existe.
 // Nada aqui muda a IA dos zumbis, a destruição (só chama as funções de dano que o golpe já usa) nem a física.
 import * as THREE from 'three';
-import { ModelosArmas } from './armas_modelos.js';
+import { FATOR_TIRO } from './zumbi_sentidos.js'; // zumbis-v1
+import { ModelosArmas, JANELA } from './armas_modelos.js';
 import { ARMAS, CALIBRES, MATERIAIS_BALA, chanceEngasgo } from './armas_dados.js';
 import { ACESSORIOS, statusFinal, dispersaoAtual, danoNaDistancia, materialDaBala, recarregar, tempoRecarga } from './acessorios.js';
 import { armaDoItem, normArma, itemMunicao, nomeTipo, proximoTipo, TIPOS_DO_CALIBRE } from './armas_estado.js';
@@ -12,6 +13,8 @@ import { ITEMS } from './items.js';
 import { PEGADA } from './armas_pegada.js';
 import { AnimFogo, MECANISMO, CURSO_SLIDE } from './armas_anim.js';
 import { Capsulas } from './capsulas.js';
+import { perfilBala, passo, PASSO } from './balistica.js';
+import { Tracantes } from './tracante.js';
 
 const D2R = Math.PI / 180;
 // maos-v25: coronhada (arma vazia) — mesmo formato de golpe do taco (player.js WEAPONS), mais fraco e mais curto
@@ -21,7 +24,7 @@ const _o = new THREE.Vector3(), _f = new THREE.Vector3(), _d = new THREE.Vector3
 const ss = (t) => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
 const lerp = (a, b, t) => a + (b - a) * t;
 // altura da linha de visada acima do encaixe 'mira' (m): miras de acessório e alça/massa de mira da própria arma
-const VISADA = { mira_ponto: 0.03, mira_holo: 0.034, luneta_4x: 0.042 };
+const VISADA = { mira_ponto: JANELA.mira_ponto.y, mira_holo: JANELA.mira_holo.y, luneta_4x: 0.042 }; // maos-v27: ponto/holo = centro da janela
 // distância do olho até a mira quando mirando (m): pistola com o braço esticado, armas longas com a coronha no rosto
 const OLHO = { pistola: 0.33, revolver: 0.33, smg: 0.2, escopeta: 0.2, fuzil: 0.2 }; // luneta: +0,12 (a ocular não chega perto do olho)
 const LONGA = (c) => !(c === 'pistola' || c === 'revolver');
@@ -37,6 +40,7 @@ const QUADRIL = {
 };
 const grupoQ = (id, cls) => id === 'escopeta_dupla' ? 'dupla' : LONGA(cls) ? 'longa' : 'curta';
 const _hq = new THREE.Quaternion(), _hq2 = new THREE.Quaternion(), _he = new THREE.Euler(), _hm = new THREE.Matrix4(), _hv = new THREE.Vector3(), _hv2 = new THREE.Vector3(), _hv3 = new THREE.Vector3(), _hv4 = new THREE.Vector3();
+const BALAS_MAX = 64, _bo = new THREE.Vector3(), _bd = new THREE.Vector3(), _extra = [], _ta = new THREE.Vector3(), _tb = new THREE.Vector3(), _vis = new THREE.Vector3();
 const SEM_CUSTO = new Set(['debris']); // lasca solta: a bala passa sem perder força (igual ao golpe)
 
 export class ArmaFogo {
@@ -63,7 +67,9 @@ export class ArmaFogo {
     this.mira = 0; this.cd = 0; this.seguidos = 0; this.rec = null; this.kickT = 9; this.recPend = 0; this.recRef = 0; this.recT = 9; this.camK = 0; this.kickK = null; this.flashT = 0; this.zoomAtual = 1; this.fovBase = 0;
     this.dest = new Map(); this.destT = 0; this._prev = false; this._skey = ''; this._s = null;
     this.contagem = { tiros: 0, projeteis: 0, acertosZumbi: 0, acertosPeca: 0, atravessou: 0, recargas: 0, balasRecarregadas: 0, devolvidas: 0, vazia: 0 };
-    this.ultimoTiro = null; this.pegada = null;
+    this.ultimoTiro = null; this.pegada = null; this.balas = []; this.vivas = 0; this.nBala = 0;
+    this.tr = game.scene ? new Tracantes(game.scene, BALAS_MAX) : null; this._trSujo = false; this.nImpacto = 0; // maos-v26: traçante e efeito de impacto
+    if (game.renderer) { let n = 0; const tenta = () => { this.aquecer(); if (!this._aquecido && ++n < 40) setTimeout(tenta, 500); }; setTimeout(tenta, 1500); } // maos-v29: sombreadores do tiro
     this.anim = new AnimFogo(); this.pos = null; // armas-v2.1: animação da arma (recarga, bombada, ferrolho) e a ação depois da recarga/tiro
   }
 
@@ -124,7 +130,6 @@ export class ArmaFogo {
     if (this.coro) this._coronhadaPasso(dt);
     if (this.destrava && (this.destrava.t += dt) >= this.destrava.dur) { const ed = this.entrada(); if (ed && ed.uid === this.destrava.uid) { delete ed.a.eng; this.g.toast('Arma destravada', 1); } this.destrava = null; }
     if (this.caps) { for (let i = this.ejeta.length - 1; i >= 0; i--) if ((this.ejeta[i].t -= dt) <= 0) { const j = this.ejeta.splice(i, 1)[0]; this._ejeta(j.cal, j.n, j.cai); } this.caps.update(dt); }
-    if (this.destT > 0) { this.destT -= dt; if (this.destT <= 0) this._aplicarDestruicao(); }
   }
 
   _mirar(dt, quer, s) {
@@ -154,26 +159,31 @@ export class ArmaFogo {
       this.disparosArma = (this.disparosArma || 0) + 1; }
     if (s.modo === 'dupla' && e.a.n % 2 === 1) this.cd = 0.12; // cano duplo: o 2º tiro sai logo
     const movendo = P.moving, correndo = P.running, mirando = this.mira > 0.7;
-    const disp = this.semDispersao ? 0 : dispersaoAtual(s, { mirando, movendo, correndo, tirosSeguidos: Math.floor(this.seguidos) }); // semDispersao: só testes
+    const disp = this.semDispersao ? 0 : dispersaoAtual(s, { mirando, movendo, correndo, tirosSeguidos: Math.floor(this.seguidos) }) * (G.pk?.dispersao ?? 1); // semDispersao: só testes — parkour-v1: Armas/mão cortada
     this.seguidos += 1;
     _o.copy(cam.position); _f.set(0, 0, -1).applyQuaternion(cam.quaternion);
     if (!this.semDispersao) this._assistir(_f, s, mirando);
+    // maos-v26 (alcance): zumbi na mira (o centro da tela passa por ele) → a dispersão não tira o tiro de cima dele: o desvio no alvo fica
+    // até 0,3 m (quadril) / 0,2 m (mirando). Antes o cone inteiro (2,5° no quadril) errava 60–85 % a 30–45 m mesmo com a mira no zumbi.
+    let dispT = disp; if (s.projeteis === 1 && disp > 0) { const dz = this._alvoNaMira(_o, _f, s); if (dz > 0) dispT = Math.min(disp, 2 * Math.atan((mirando ? 0.2 : 0.3) / dz) / D2R); }
     _r.set(1, 0, 0).applyQuaternion(cam.quaternion); _u.set(0, 1, 0).applyQuaternion(cam.quaternion);
     const rel = { zumbis: 0, pecas: 0, materiais: [] };
+    { const km = ss(this.mira), lg = LONGA(s.classe); // maos-v26: de onde o traçante sai na tela (a bala de verdade sai da câmera)
+      _vis.set(0, 0, 0).addScaledVector(_r, (lg ? 0.11 : 0.13) * (1 - km)).addScaledVector(_u, -(0.1 - 0.06 * km)).addScaledVector(_f, 0.45); }
     for (let k = 0; k < s.projeteis; k++) {
       // direção dentro do cone (disco uniforme, cone inteiro = disp graus)
-      const a = Math.random() * Math.PI * 2, rr = Math.sqrt(Math.random()) * Math.tan(disp * 0.5 * D2R);
+      const a = Math.random() * Math.PI * 2, rr = Math.sqrt(Math.random()) * Math.tan(dispT * 0.5 * D2R);
       _d.copy(_f).addScaledVector(_r, Math.cos(a) * rr).addScaledVector(_u, Math.sin(a) * rr).normalize();
-      this._projetil(_o, _d, s, rel);
+      this._lancar(_o, _d, s, rel, _vis);
     }
     this.contagem.projeteis += s.projeteis;
-    if (s.modo !== 'auto') this._aplicarDestruicao(); else if (this.destT <= 0) this.destT = 0.15; // orçamento da destruição no automático (soma o dano, aplica a cada 0,15 s)
+    if (s.modo === 'auto' && this.destT <= 0) this.destT = 0.15; // maos-v26: tiro único aplica quando as balas terminam (avancarBalas); automático soma o dano e aplica a cada 0,15 s
     // barulho atrai zumbis (mesmo evento de antes; raio = barulho da arma montada, silenciador reduz)
-    G.noise(cam.position, s.barulho);
+    G.noise(cam.position, s.barulho * FATOR_TIRO, { tipo: 'tiro', jogador: true }); // zumbis-v1: raio finito com queda (antes s.barulho inteiro, sem queda)
     G.audio.shot(Math.max(0.22, Math.min(1.4, s.barulho / 100)), { cal: s.calibre, amb: this._ambiente(cam.position), arma: armaDoItem(e.id) }); // maos-v24: som por calibre e ambiente
     // recuo: a mira sobe (e vai um pouco para o lado); mirando com coronha segura melhor
     // maos-v24: sobe X graus por tiro (recuo, × recuoMira mirando), um pouco mais a cada tiro seguido da rajada; parte volta sozinha
-    const kr = (0.85 + 0.3 * Math.random()) * (1 - (1 - (s.recuoMira ?? 0.65)) * ss(this.mira)) * (1 + 0.06 * Math.min(8, this.seguidos - 1));
+    const kr = (0.85 + 0.3 * Math.random()) * (1 - (1 - (s.recuoMira ?? 0.65)) * ss(this.mira)) * (1 + 0.06 * Math.min(8, this.seguidos - 1)) * (G.pk?.recuo ?? 1); // parkour-v1: habilidade Armas
     const sobe = Math.min(1.5 - P.tPitch, s.recuo * D2R * kr);
     P.tPitch += sobe; P.tYaw += (Math.random() - 0.5) * 2 * s.recuoLateral * D2R * kr;
     this.recPend += Math.max(0, sobe) * (s.recuoVolta ?? 0.6); this.recRef = P.tPitch; this.recT = 0;
@@ -184,54 +194,95 @@ export class ArmaFogo {
     const base = ARMAS[s.arma]?.recuo || s.recuo, kc = s.recuo / base, co = s.coice || [0.04, 0.02, 0.15, 11];
     this.kickK = { tras: co[0] * kc, sobe: co[1] * kc, gira: co[2] * kc, volta: co[3] }; this.camK = Math.min(2.5, 0.22 * s.recuo) * D2R * (1 - 0.4 * ss(this.mira));
     if (s.clarao > 0.05) { this._sorteiaClarao(s.classe, s.modo); if (s.modo === 'dupla') this.flash.position.x = (this.flashX || 0) + (e.a.n % 2 ? 0.0065 : -0.0065); /* v26b: clarão no cano que atirou */ this.flash.visible = true; this.flashT = 0.05; this.flash.scale.setScalar(0.6 + 0.6 * s.clarao); this.flash.rotation.z = Math.random() * 3; }
-    this.ultimoTiro = { disp, projeteis: s.projeteis, barulho: s.barulho, ...rel, t: G.time };
+    this.ultimoTiro = Object.assign(rel, { disp, projeteis: s.projeteis, barulho: s.barulho, t: G.time }); // vivo: as balas no ar ainda somam acertos
     G.invUI?.salvarDepois?.(); G.hudWeapon();
+    G.pk?.atirou(s.classe); // parkour-v1: XP de Armas; mão cortada pode soltar a arma pesada (ferimento.js)
   }
   // ajuda de mira leve (como a pistola antiga tinha): zumbi num cone pequeno em volta do centro puxa a direção do tiro, antes da dispersão
   _assistir(f, s, mirando) {
     const Z = this.g.zombies; let best = null, ba = (this.g.mobile ? 0.05 : 0.025) * (mirando ? 0.5 : 1);
     for (const z of Z.list) { if (z.dead) continue;
-      _v.set(z.x - _o.x, z.y + 1.3 - _o.y, z.z - _o.z); const d = _v.length(); if (d > s.alcanceMax) continue;
+      _v.set(z.x - _o.x, z.y + 1.3 - _o.y, z.z - _o.z); const d = _v.length(); if (d > alcanceVoo(s)) continue;
       const ang = _v.normalize().angleTo(f); if (ang < ba) { ba = ang; best = z; } }
     if (best) { const R = this.P.R; _v.set(best.x - _o.x, best.y + 1.3 - _o.y, best.z - _o.z); const d = _v.length(); _v.normalize();
       const h = this.g.rw.castRay(new R.Ray(_o, _v), d, true, undefined, undefined, this.P.col, undefined);
       const own = h && this.g.world.owner.get(h.collider.handle);
       if (!h || (own && own.type === 'zombie') || (h.timeOfImpact ?? h.toi) > d - 0.5) f.copy(_v); }
   }
-  // um projétil: segue pelo raio pegando, em ordem, tudo o que atravessa (Rapier + zumbis sem corpo físico + peças sem colisor) e
-  // aplica penetrar() da fase 1 com os materiais do caminho
-  _projetil(o, dir, s, rel) {
-    const G = this.g, W = G.world, R = this.P.R, rw = G.rw, max = Math.min(s.alcanceMax, 320);
-    const excl = new Set(), pred = (c) => !excl.has(c.handle);
-    const ray = new R.Ray({ x: o.x, y: o.y, z: o.z }, { x: dir.x, y: dir.y, z: dir.z });
-    // zumbis sem colisor (longe da física) e peças sem colisor (cortina, quadro…): testados à parte
-    const extra = [];
-    for (const z of G.zombies.list) { if (z.dead || z.col) continue; const t = cilindro(o, dir, z, max); if (t >= 0) extra.push({ t, own: { type: 'zombie', ref: z } }); }
-    const rn = W.interiores?.raioNao?.(o, dir, max); if (rn) extra.push({ t: rn.t, own: rn.own, semColisor: true });
-    extra.sort((a, b) => a.t - b.t);
-    let poder = s.perf, fator = 1, dist0 = -1, n = 0, bateu = null;
-    const base = (t) => danoNaDistancia(s, t);
+  // maos-v26: distância do zumbi vivo mais perto que a linha do centro da tela atravessa (cilindro do zumbi), ou -1
+  _alvoNaMira(o, f, s) { let best = -1; const max = alcanceVoo(s);
+    for (const z of this.g.zombies.list) { if (z.dead) continue; const t = cilindro(o, f, z, max); if (t >= 0 && (best < 0 || t < best)) best = t; }
+    return best; }
+  // maos-v26 (balística): o tiro não é mais instantâneo. Cada bala tem posição e velocidade (balistica.js: v0, ar, gravidade, vento) e anda
+  // em passos fixos de 1/120 s; a cada passo o SEGMENTO p0→p1 passa pelo mesmo teste de antes (Rapier + zumbis sem corpo físico + peças sem
+  // colisor) e aplica penetrar() da fase 1 com os materiais do caminho. Pool fixo de BALAS_MAX (cheio → a mais antiga termina).
+  _lancar(o, dir, s, rel, vis) {
+    const L = this.balas || (this.balas = []);
+    let b = null;
+    for (const x of L) if (!x.vivo) { b = x; break; }
+    if (!b) { if (L.length < BALAS_MAX) { b = { p: new THREE.Vector3(), v: new THREE.Vector3(), o: new THREE.Vector3(), ant: new THREE.Vector3(), vis: new THREE.Vector3(), excl: new Set(), zs: new Set() }; L.push(b); }
+      else { b = L.reduce((m, x) => x.t > m.t ? x : m, L[0]); this._fimBala(b); } }
+    const B = perfilBala(s.calibre, s.projeteis);
+    b.vivo = true; b.B = B; b.s = s; b.rel = rel; b.poder = s.perf; b.fator = 1; b.n = 0; b.dist = 0; b.t = 0; b.acc = 0; b.max = alcanceVoo(s); b.id = ++this.nBala;
+    b.p.copy(o); b.o.copy(o); b.ant.copy(o); b.v.copy(dir).multiplyScalar(B.v0); b.excl.clear(); b.zs.clear(); b.fim = null; if (vis) b.vis.copy(vis); else b.vis.set(0, 0, 0); b.brilho = s.projeteis > 1 ? 0.5 : 1; b.auto = s.modo === 'auto';
+    this.vivas++;
+    return b;
+  }
+  // chamado TODO quadro pelo Player (com ou sem a arma na mão): as balas no ar continuam voando
+  avancarBalas(dt) {
+    if (this.destT > 0) { this.destT -= dt; if (this.destT <= 0) this._aplicarDestruicao(); } // orçamento do automático (antes em late)
+    if (!this.vivas) { if (this._trSujo && this.tr) { this.tr.inicio(); this.tr.fim(); this._trSujo = false; } return; }
+    const w = this.g.vento ? this.g.vento.v : null, T = this.tr, cam = this.g.camera ? this.g.camera.position : null;
+    if (T) T.inicio();
+    for (const b of this.balas) { if (!b.vivo) continue;
+      b.ant.copy(b.p); const d0 = b.dist; b.acc = Math.min(b.acc + dt, 0.25); // 0,25 s no máximo por quadro (aba em segundo plano)
+      while (b.vivo && b.acc >= PASSO) { b.acc -= PASSO; this._passoBala(b, w); }
+      // traçante: o trecho que a bala andou neste quadro (segue a curva); o 1º trecho sai da boca do cano
+      if (T && cam) T.risco(Tracantes.visual(_ta, b.ant, b.vis, d0), Tracantes.visual(_tb, b.p, b.vis, b.dist), cam, b.brilho); }
+    if (T) { T.fim(); this._trSujo = T.n > 0; }
+    if (!this.vivas && this.dest.size && this.destT <= 0) this._aplicarDestruicao();
+  }
+  // termina todas as balas no ar agora (testes; troca de mapa)
+  terminarBalas(limite = 4) { let g = 0; while (this.vivas && g++ < limite * 120) this.avancarBalas(PASSO); }
+  _fimBala(b) { if (!b.vivo) return; b.vivo = false; this.vivas--; }
+  _passoBala(b, w) {
+    const G = this.g, W = G.world, R = this.P.R, rw = G.rw, s = b.s, rel = b.rel;
+    const o = _bo.copy(b.p);
+    passo(b.p, b.v, b.B, w, PASSO); b.t += PASSO;
+    const dir = _bd.subVectors(b.p, o); const len = dir.length(); if (len < 1e-6) { this._fimBala(b); return; } dir.multiplyScalar(1 / len);
+    const ray = this._ray || (this._ray = new R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }));
+    ray.origin.x = o.x; ray.origin.y = o.y; ray.origin.z = o.z; ray.dir.x = dir.x; ray.dir.y = dir.y; ray.dir.z = dir.z;
+    const excl = b.excl, pred = b.pred || (b.pred = (c) => !b.excl.has(c.handle));
+    // zumbis sem colisor (longe da física) e peças sem colisor (cortina, quadro…): testados à parte, só no trecho deste passo
+    const extra = _extra; extra.length = 0;
+    for (const z of G.zombies.list) { if (z.dead || z.col || b.zs.has(z)) continue;
+      const mx = Math.min(o.x, b.p.x) - 0.5, Mx = Math.max(o.x, b.p.x) + 0.5, mz = Math.min(o.z, b.p.z) - 0.5, Mz = Math.max(o.z, b.p.z) + 0.5;
+      if (z.x < mx || z.x > Mx || z.z < mz || z.z > Mz) continue;
+      const t = cilindro(o, dir, z, len); if (t >= 0) extra.push({ t, own: { type: 'zombie', ref: z } }); }
+    const rn = W.interiores?.raioNao?.(o, dir, len); if (rn) extra.push({ t: rn.t, own: rn.own, semColisor: true });
+    if (extra.length > 1) extra.sort((a, c) => a.t - c.t);
     for (let guarda = 0; guarda < 8; guarda++) {
-      const h = rw.castRay(ray, max, true, undefined, undefined, this.P.col, undefined, pred);
+      const h = rw.castRay(ray, len, true, undefined, undefined, this.P.col, undefined, pred);
       const th = h ? (h.timeOfImpact ?? h.toi) : Infinity;
       let alvo;
       if (extra.length && extra[0].t < th) alvo = extra.shift();
       else if (h) { excl.add(h.collider.handle); const own = W.owner.get(h.collider.handle); alvo = { t: th, own: own || { type: 'landmark' }, col: h.collider }; }
       else break;
+      if (alvo.own.type === 'zombie' && !alvo.col) b.zs.add(alvo.own.ref);
       if (SEM_CUSTO.has(alvo.own.type)) continue;
       const mat = this._material(alvo.own, o, dir, alvo.t);
       if (!mat) continue;
       const M = MATERIAIS_BALA[mat]; const pt = _p.copy(o).addScaledVector(dir, alvo.t).clone();
-      if (dist0 < 0) dist0 = alvo.t;
-      const atravessa = poder >= M.resist;
-      this._acertar(alvo, mat, pt, dir, s, mat === 'zumbi' ? base(alvo.t) * fator : s.destruicao * fator, rel);
-      rel.materiais.push(mat); n++; bateu = pt;
-      if (!atravessa) break;
+      const atravessa = b.poder >= M.resist;
+      this._acertar(alvo, mat, pt, dir, s, mat === 'zumbi' ? danoNaDistancia(s, b.dist + alvo.t) * b.fator : s.destruicao * b.fator, rel);
+      rel.materiais.push(mat); b.n++;
+      if (!atravessa) { b.p.copy(pt); b.fim = { pt, mat }; this._fimBala(b); return; }
       this.contagem.atravessou++;
-      poder -= M.resist; fator *= Math.max(0, 1 - M.perda * s.perdaMaterial);
-      if (fator <= 0.01 || n >= 6) break;
+      b.poder -= M.resist; b.fator *= Math.max(0, 1 - M.perda * s.perdaMaterial);
+      if (b.fator <= 0.01 || b.n >= 6) { b.p.copy(pt); b.fim = { pt, mat }; this._fimBala(b); return; }
     }
-    if (!bateu && Math.random() < 0.0) G.fx.burst(o, 1, 0xaaaaaa, 1, 0.1);
+    b.dist += len;
+    if (b.dist > b.max || b.t > 3 || b.p.y < -60) this._fimBala(b);
   }
   _material(own, o, dir, t) {
     const W = this.g.world, ref = own.ref;
@@ -245,7 +296,7 @@ export class ArmaFogo {
       case 'quintal': case 'muroq': case 'divisoria': return 'alvenaria';
       case 'escada': return 'concreto';
       case 'tree': case 'crate': case 'table': return 'madeira';
-      case 'car': case 'posteRua': return 'metal';
+      case 'car': case 'veiculo': case 'posteRua': return 'metal';
       default: return 'concreto'; // praça, marcos, sobras: param a bala
     }
   }
@@ -253,19 +304,26 @@ export class ArmaFogo {
     const G = this.g, W = G.world, own = alvo.own, ref = own.ref, F = s.forca;
     if (own.type === 'zombie') {
       const cabeca = pt.y > ref.y + 1.5; const dano = valor * (cabeca ? s.multCabeca : 1);
-      G.zombies.damage(ref, dano, dir, F, pt); this.contagem.acertosZumbi++; rel.zumbis++; G.hitMarker(); return;
+      G.zombies.damage(ref, dano, dir, F, pt); this.contagem.acertosZumbi++; rel.zumbis++;
+      const morte = !!ref.dead; G.hitMarker(morte); G.audio.acerto?.(morte); this.contagem.marcas = (this.contagem.marcas || 0) + 1;
+      if (this._fxImpacto(s)) { G.fx.burst(pt, 6, 0x240404, 2.4, 0.05, 1.4); } // maos-v26: respingo escuro (o sangue vermelho já vem do zombies.damage)
+      return;
     }
     rel.pecas++; this.contagem.acertosPeca++;
     G.fx.burst(pt, 3, mat === 'madeira' ? 0x8c6a45 : mat === 'metal' ? 0xd0d0c0 : 0xbbb5a8, 2, 0.15);
+    if (this._fxImpacto(s)) { // maos-v26: impacto visível — pó na parede/chão, faísca no metal (automático: 1 em 2)
+      if (mat === 'metal') G.fx.burst(pt, 5, 0xffd27a, 4.5, 0.25, 0.6); else if (mat !== 'vidro') G.fx.dust(pt, 2, mat === 'madeira' ? 0x7a6040 : 0xa8a196, 0.25);
+      this.contagem.impactos = (this.contagem.impactos || 0) + 1; }
     if (own.type === 'corpse' || own.type === 'debris') {
       const b = alvo.col && alvo.col.parent(); if (b) { const m = b.mass(); b.applyImpulseAtPoint({ x: dir.x * F * m * 0.3, y: 0.3 * F * m * 0.3, z: dir.z * F * m * 0.3 }, pt, true); } return;
     }
-    if (['chunk', 'sub', 'door', 'divisoria', 'escada', 'movel', 'quintal', 'muroq', 'tree', 'table', 'posteRua', 'praca', 'marco', 'car', 'crate'].includes(own.type)) {
+    if (['chunk', 'sub', 'door', 'divisoria', 'escada', 'movel', 'quintal', 'muroq', 'base', 'tree', 'table', 'posteRua', 'praca', 'marco', 'car', 'crate'].includes(own.type)) {
       // soma no orçamento (por peça); aplicado de uma vez pelo _aplicarDestruicao
       const k = own.type === 'movel' ? 'm' + ref.b + ':' + ref.k : ref; const q = this.dest.get(k);
       if (q) { q.v += valor; q.pt.copy(pt); } else this.dest.set(k, { own, v: valor, pt: pt.clone(), dir: dir.clone(), F, semColisor: alvo.semColisor });
     }
   }
+  _fxImpacto(s) { return s.modo !== 'auto' || (this.nImpacto++ & 1) === 0; }
   _aplicarDestruicao() {
     const G = this.g, W = G.world, A = G.audio;
     for (const q of this.dest.values()) { const { own, v, pt, dir, F } = q, ref = own.ref;
@@ -274,6 +332,7 @@ export class ArmaFogo {
           case 'tree': W.hitTree(ref, v, dir, F); break;
           case 'crate': W.breakCrate(ref); break;
           case 'car': W.hitCar(ref, pt, dir, F, true, v); break;
+          case 'veiculo': G.veiculos?.golpe(ref, v, pt, dir, F); break; // veiculos-v1
           case 'table': W.hitTable(ref, v, pt, dir, F); break;
           case 'posteRua': W.hitPoste(ref, v, pt, dir, F); break;
           case 'praca': if (G.praca) G.praca.hit(ref, v, pt, dir, F); break;
@@ -319,15 +378,15 @@ export class ArmaFogo {
     if (sNovo.recargaPorCartucho > 0) {
       // bala a bala: trocou o tipo → tira as balas do tipo antigo primeiro (voltam para a mochila)
       if (a.t !== a.m && a.n > 0) { this._devolver(itemMunicao(e.id, a.t), a.n); a.n = 0; }
-      a.t = a.m; this.rec = { tipo: 'cartucho', t: -sNovo.recargaInicio, passo: sNovo.recargaPorCartucho, ini: sNovo.recargaInicio };
+      a.t = a.m; const kR = this.g.pk?.recarga ?? 1; this.rec = { tipo: 'cartucho', t: -sNovo.recargaInicio * kR, passo: sNovo.recargaPorCartucho * kR, ini: sNovo.recargaInicio * kR }; // parkour-v1: Armas/mão cortada
       // v25: os sons de abrir/carregar/fechar saem da animação, no quadro do contato (armas_anim EVENTOS)
       this._contaAnim('cartucho'); this.pos = null; // armas-v2.1: a animação é da arma (armas_anim.js), as mãos seguem
     } else {
-      const dur = tempoRecarga(sNovo, a.t === a.m ? a.n : 0, 1);
+      const dur = tempoRecarga(sNovo, a.t === a.m ? a.n : 0, 1) * (this.g.pk?.recarga ?? 1); // parkour-v1
       this.rec = { tipo: 'pente', t: 0, dur }; this.pos = null; // v25: sons do pente (sai/entra/ferrolho) no quadro do contato (armas_anim EVENTOS) // maos-v24: som do pente no meio da recarga
       this._contaAnim('recarregar');
     }
-    this.contagem.recargas++; this.g.hudWeapon(); return true;
+    this.contagem.recargas++; this.g.pk?.recarregou(); this.g.hudWeapon(); return true;
   }
   _recarga(dt, e) {
     const r = this.rec, a = e.a, id = armaDoItem(e.id); r.t += dt;
@@ -423,6 +482,35 @@ export class ArmaFogo {
     this.pegada = { D, E };
     this.mont = m;
     this.tri = m.triangulos; this.chamadas = m.malhas;
+    if (!this._aquecido) this.aquecer(); else if (this._liga && !this._ligouArma) { this._ligouArma = true; setTimeout(this._liga, 0); } // v29: programas criados depois do começo
+  }
+  // maos-v29: o 1º tiro criava 5 sombreadores de uma vez (clarão com imagem, cápsula, traçante, clarão do fx) e o navegador só termina de
+  // ligar um sombreador no 1º uso (getProgramInfoLog): o quadro do 1º tiro travava (Redmi simulado: 2,8 s no Leve, 17,6 s no Alto).
+  // Agora eles são preparados no começo do jogo (enquanto o mundo carrega; ou ao montar a 1ª arma, se as imagens do clarão ainda não tinham
+  // chegado). Só os efeitos: são listados numa cena provisória e compilados com as luzes e a névoa da cena onde ficam (targetScene), sem
+  // desenhar nada; depois a ligação de todos os programas já criados é forçada (getUniforms) — com compilação paralela, só quando o aparelho
+  // avisa que terminou.
+  aquecer() {
+    const G = this.g, r = G.renderer; if (this._aquecido || !r || !G.scene || !G.vmScene || !r.compile || !r.properties) return;
+    const C = this._clarao, mapa = C && Object.values(C.mats).find(m => m.map); if (!mapa) return; // imagens do clarão ainda não chegaram: tenta depois
+    const grupos = [[G.vmScene, G.vmCam || G.camera, [this.flash]], [G.scene, G.camera, [this.tr && this.tr.mesh, G.fx && G.fx.flash, ...(this.caps ? Object.values(this.caps.inst) : [])]]];
+    const mFr = C.fr.material, mL1 = C.l1.material, mL2 = C.l2.material; C.fr.material = C.l1.material = C.l2.material = mapa;
+    const mats = new Set();
+    try {
+      for (const [alvo, cam, lista] of grupos) {
+        const tmp = new THREE.Scene();
+        for (const o of lista) if (o) tmp.children.push(o);
+        try { for (const m of r.compile(tmp, cam, alvo)) mats.add(m); }
+        finally { tmp.children.length = 0; } // o .parent nunca mudou: os objetos continuam no lugar (só foram listados na cena provisória)
+      }
+      this._aquecido = true;
+    } catch (e) { console.warn('arma: aquecer sombreadores falhou', e); }
+    C.fr.material = mFr; C.l1.material = mL1; C.l2.material = mL2;
+    // todos os programas que o desenhista já tem (não só o atual de cada material: transparente dos dois lados tem 2, verso e frente)
+    const progs = () => [...new Set([...mats].map(m => r.properties.get(m).currentProgram).concat(r.info.programs || []))].filter(Boolean);
+    const liga = (n = 0) => { const ps = progs(); if (n < 300 && ps.some(p => p.isReady && !p.isReady())) { setTimeout(() => liga(n + 1), 20); return; }
+      for (const p of ps) { try { p.getUniforms(); } catch (e) {} } this.aquecidos = ps.length; this._progs = ps; };
+    this._liga = () => liga(); if (mats.size) setTimeout(liga, 0);
   }
   // pose do grupo da arma (m = player.vm[2]) no espaço da câmera: quadril × mira, balanço, coice
   pose(m, P, bobX, bobY, run, kx, M) {
@@ -445,7 +533,7 @@ export class ArmaFogo {
       _hq.setFromEuler(_he.set(-0.16 * run, 0.38 * run, 0.32 * run, 'XYZ')); q.premultiply(_hq);
       p.copy(piv).sub(gD.applyQuaternion(q)); p.x -= 0.01 * run; p.y -= 0.012 * run; }
     // mirando: a linha de visada vai ao centro da tela, arma reta
-    if (mt && k > 0) { const v = mt.visada, oz = (OLHO[cls] || 0.2) + (mt.miraAc === 'luneta_4x' ? 0.12 : 0);
+    if (mt && k > 0) { const v = mt.visada, oz = (OLHO[cls] || 0.2) + (mt.miraAc === 'luneta_4x' ? 0.12 : 0) - (JANELA[mt.miraAc] && LONGA(cls) ? 0.04 : 0); // maos-v27: longas com ponto/holo 4 cm mais perto do olho (curtas não: 3–5 cm já passavam o antebraço D da .45 de 80° no tiro)
       p.lerp(_hv2.set(-v.x + bobX * 0.15, -v.y - bobY * 0.15, -oz - v.z), k); q.slerp(_hq.identity(), k); }
     // tiro: coice curto (para trás e cano para cima), volta suave (kickEnv)
     const curta = !LONGA(cls);
@@ -460,7 +548,8 @@ export class ArmaFogo {
     if (this.dbg) { p.x += this.dbg[0] || 0; p.y += this.dbg[1] || 0; p.z += this.dbg[2] || 0; _hq.setFromEuler(_he.set(this.dbg[3] || 0, this.dbg[4] || 0, this.dbg[5] || 0, 'XYZ')); q.premultiply(_hq); } // ajuste/fotos de teste
     // maos-v25: coronhada — curta: a arma recua e sobe (prepara) e vai à frente com a coronha/punho na frente (cano para baixo);
     // longa: recolhe para o peito e empurra para a frente girando a coronha para fora. Gira em volta do punho (a mão vai junto)
-    { const C = this.coronhadaK(); if (M) M.soltaE = C && !C.longa ? Math.max(C.prep, C.golpe) : 0; // curta: golpe com uma mão só (a esquerda solta)
+    { const C = this.coronhadaK(); if (M) { M.soltaE = C && !C.longa ? Math.max(C.prep, C.golpe) : 0; // curta: golpe com uma mão só (a esquerda solta)
+        M.soltaCorre = mt && !LONGA(cls) ? ss(run) : 0; } // maos-v26: correndo com arma curta a mão de apoio solta e sai do quadro (o braço fazia uma corcova quebrada)
       if (C && mt) { const gD = _hv3.setFromMatrixPosition(_hm.fromArray(mt.dados.D.G)), piv = _hv2.copy(gD).applyQuaternion(q).add(p);
       const kd = mt.id === 'escopeta_dupla' ? 0.2 : 1, a = C.prep * kd, L = C.longa, b = C.golpe * kd; // dupla: já perto do limite do pulso no quadril
       _hq.setFromEuler(_he.set((L ? -0.1 : 0.3) * a + (L ? 0.16 : -0.5) * b, (L ? 0.1 : 0.12) * a, (L ? -0.06 : -0.15) * a + (L ? 0.04 : 0.12) * b, 'XYZ')); q.premultiply(_hq); // limites do pulso (articulacoes.mjs): giro menor, mais deslocamento
@@ -530,6 +619,9 @@ export class ArmaFogo {
   // maos-v25: tranco de câmera da recarga (1–2°, rolagem) e soco de FOV da arma (graus; a câmera da arma tem FOV fixo 65°): sobe em 30 ms, volta em ~0,15 s
   joltEnv() { const J = this.jolt; if (!J) return 0; const t = J.t; return t < 0.03 ? t / 0.03 : Math.exp(-(t - 0.03) * 14); }
   fovSoco() { const j = this.joltEnv(); return j > 1e-4 ? this.jolt.k[2] * j : 0; }
+  // maos-v27: mirando com ponto/holo a câmera da arma fecha um pouco (65° → 55°) e as armas longas vêm 4 cm mais perto do olho: a janela da mira
+  // fica do tamanho dos jogos de tiro (o mundo usa o zoom da própria mira, s.zoom). Só ponto/holo; ferro e luneta como antes.
+  fovMira() { const mt = this.mont; return mt && JANELA[mt.miraAc] ? -10 * ss(this.mira) : 0; }
   estado() {
     const e = this.entrada(), s = e && this.status(e);
     return { uid: this.uid, item: e ? e.id : null, arma: e ? armaDoItem(e.id) : null, n: e ? e.a.n : 0, cap: s ? s.capacidade : 0, t: e ? e.a.t : null, m: e ? e.a.m : null,
@@ -539,6 +631,9 @@ export class ArmaFogo {
   }
 }
 
+// maos-v26: a bala voa até 1,5 × alcanceMax (antes parava no alcanceMax: zumbi visível a 80 m não levava nada com a pistola);
+// depois do alcanceMax o dano fica no mínimo (danoNaDistancia já faz isso)
+const alcanceVoo = (s) => Math.min(s.alcanceMax * 1.5, 400);
 // raio × cilindro vertical do zumbi (raio 0,4 m, dos pés a 1,85 m): distância ou -1
 function cilindro(o, d, z, max) {
   const dx = d.x, dz = d.z, a = dx * dx + dz * dz; if (a < 1e-8) return -1;

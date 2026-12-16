@@ -163,6 +163,13 @@ const OMBRO_OFF = (typeof window !== 'undefined' && window.PZ_OMBRO_OFF) || [[0,
   [0, 0.12, 0], [0.08, 0.1, -0.05], [-0.05, 0.08, 0], [0, 0.1, -0.1], [0, -0.1, 0.1], [0.1, 0, 0], [-0.08, 0, 0]];
 // limites aplicados à mão SOLTA (sem pegada rígida) quando nem o cotovelo nem o ombro resolvem: um pouco dentro dos do teste
 const LIM_SOLTA = { pron: 76, pFlex: 66, pExt: 56, pRad: 17, pUln: 32 };
+// maos-v26 (pedido do usuário: "braço esquerdo nitidamente quebrado"): o cotovelo ESQUERDO ficava quase no meio da tela e alto (x ≈ −2 cm,
+// y ≈ −7 cm na pistola: o braço fazia uma "corcova" na frente do rosto). Custo para o cotovelo E ir para baixo e para fora (como o
+// direito, que fica em x ≈ +30 cm, y ≈ −20 cm). O direito não muda. Teste: window.PZ_COT_E = { x, y, k }
+const COT_E = Object.assign({ x: -0.3, y: -0.22, k: 20000 }, (typeof window !== 'undefined' && window.PZ_COT_E) || {});
+// maos-v26: quanto a mão de apoio (esquerda, arma de fogo) pode girar no pulso para não passar do limite (0 = rígida). Teste: window.PZ_APOIO_LIVRE
+const APOIO_LIVRE = (typeof window !== "undefined" && window.PZ_APOIO_LIVRE !== undefined) ? window.PZ_APOIO_LIVRE : 0.5;
+const MARRETA_LIVRE = 0.5; // maos-v26: folga do pulso nas duas mãos da marreta (ver _limitaPulso)
 const ALIAS_POSE = { marreta: 'punho', dinamite: 'segura', curativo: 'segura', carregador: 'segura', faca: 'punho', vazia: 'relaxada',
   taco_D: 'punho', taco_E: 'punho', marreta_D: 'marreta', marreta_E: 'marreta', garrafa: 'segura' }; // armas-v2.2: poses novas (malha de verdade) caem nas antigas se faltar
 let POSES_ATIVAS = POSES; const _poseCache = new Map();
@@ -272,6 +279,20 @@ const ANIMS = {
     { t: 0.45, lE: 0, inc: 0 }] },
 };
 
+export const registrarAnim = (nome, def) => { ANIMS[nome] = def; };
+export const animDur = (nome) => ANIMS[nome] ? ANIMS[nome].dur : 0; // parkour-v1
+// parkour-v1: sangue na mão esquerda (mão cortada no vidro). aSang = quanto o vértice é da mão/dedos esquerdos (pelos pesos da pele);
+// uSang (0..1) = gravidade × visível. Manchas por ruído na posição de repouso (vLoc), sem textura nova, mesma malha e mesmo draw call.
+function sangueShader(s, u) {
+  s.uniforms.uSang = u;
+  s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aSang; varying float vSang;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSang = aSang;');
+  s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSang; varying float vSang;')
+    .replace('#include <normal_fragment_begin>', `{ float sg = vSang * uSang; if (sg > 0.003) {
+    float n1 = pzN(vLoc * 55.0), n2 = pzN(vLoc * 210.0 + 3.0), n3 = pzN(vLoc * 22.0 + 11.0);
+    float m = smoothstep(0.66 - 0.42 * sg, 0.74 - 0.38 * sg, 0.55 * n1 + 0.3 * n2 + 0.15 * n3);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.32, 0.02, 0.025) * (0.75 + 0.5 * n2), m * min(1.0, 0.45 + sg)); } }
+#include <normal_fragment_begin>`);
+} // sobrevivencia-c: animações de ação (revistar, panela, martelo, vômito) em js/sobrevivencia/anims_sv.js
 const dedosNum = (v, tr) => { const A = POSE_ARR(tr?.[v[0]] || v[0]), B = POSE_ARR(tr?.[v[1]] || v[1]); return A.map((x, i) => lerp(x, B[i], v[2])); };
 function amostra(anim, t, tr) {
   const k = anim.k, o = {};
@@ -455,6 +476,7 @@ float pzN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
   outgoingLight.r *= 1.0 + vPele * 0.1 * pow(1.0 - frM, 2.0); // e mais quente na borda (luz atravessando)
   #include <opaque_fragment>`);
     };
+    { const ob = mat.onBeforeCompile, uS = this.uSang || (this.uSang = { value: 0 }); mat.onBeforeCompile = (sh) => { ob(sh); sangueShader(sh, uS); }; } // parkour-v1
     mat.customProgramCacheKey = () => 'pz_maos21_' + (this.real ? 1 : 0);
     this.mat = mat;
     const mesh = this.mesh = new THREE.SkinnedMesh(g, mat);
@@ -463,6 +485,7 @@ float pzN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     mesh.bind(sk, new M4());
     this.raiz.add(mesh);
     this.tri = g.index.count / 3;
+    this._marcaSangue(g); // parkour-v1
     this.setPele(this.pele);
     for (const n of ITENS) this.ossosList[this.itemOsso[n]].scale.setScalar(0);
     this.ossosList[this.ossos.faixa].scale.setScalar(0);
@@ -626,6 +649,7 @@ float pzN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
   outgoingLight += vPele * diffuseColor.rgb * 0.03; // V3.1: piso de luz na pele (à noite fica escura, mas com forma)
   #include <opaque_fragment>`);
     };
+    { const ob = mat.onBeforeCompile, uS = this.uSang || (this.uSang = { value: 0 }); mat.onBeforeCompile = (sh) => { ob(sh); sangueShader(sh, uS); }; } // parkour-v1
     mat.customProgramCacheKey = () => 'pz_maos3_' + (real ? 1 : 0);
     // ---- troca a malha (a V2.1 sai) e os ossos
     const ossos = nomes.map(n => { const b = new THREE.Bone(); b.name = n; return b; });
@@ -641,6 +665,7 @@ float pzN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     velho.geometry.dispose(); velho.material.dispose(); velho.skeleton.dispose();
     this.mesh = mesh; this.geo = g; this.mat = mat; this.ossosList = ossos; this.ossos = idx; this.itemOsso = itemIdx;
     this.caixaV0 = caixaV0; this.caixaV1 = caixaV1; this.peleMul = pel.slice(); this.corBase = col.slice();
+    this._marcaSangue(g); // parkour-v1
     this.tri = ind.length / 3; this.v3 = true; this.versao = 'v3'; POSES_ATIVAS = POSES3;
     // V3.1: poses de segurar do Blender (rotação local por osso + H do objeto na mão + K da mão de apoio)
     this.poseQ = false; this.H3 = {}; this.K3 = null;
@@ -719,6 +744,7 @@ float pzN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
       let c = ex(Math.abs(I.pr), A.pron) ** 2 + ex(I.hf, A.pFlex) ** 2 + ex(-I.hf, A.pExt) ** 2 + ex(I.hd, A.pRad) ** 2 + ex(-I.hd, A.pUln) ** 2;
       c += 4e6 * Math.max(0, -sgn * I.E.x) ** 2;                      // cotovelo não cruza a linha do nariz (x do próprio lado)
       if (I.E.z < -0.05 && I.E.y > 0) c += 400;                       // nem fica à frente do rosto acima dos olhos
+      if (sgn < 0 && COT_E.k && this._cotE) c += COT_E.k * Math.min(Math.max(0, I.E.x - COT_E.x), Math.max(0, I.E.y - COT_E.y)) ** 2; // maos-v26: cotovelo E fora do canto alto/do meio (baixo OU para fora)
       c += 30 * (1 - I.cs);                                           // preferido (fora/baixo + pulso reto)
       if (ant) c += 60 * suave * (1 - R.p.subVectors(I.E, C).normalize().dot(ant)); // sem salto entre quadros
       return c;
@@ -760,21 +786,25 @@ float pzN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     let c = this._poloAnatomico(L, S, W, alvo.q, G, 1, 48);
     // mão solta (sem pegada rígida: livre = 0…1): o que sobrar fora dos limites é corrigido girando a MÃO no pulso (o item vai junto)
     const lv = alvo.livre || 0;
-    if (lv > 0.001) for (let it = 0; it < 6; it++) { if (!this._limitaPulso(L, alvo.q, G.info, lv)) break;
+    if (lv > 0.001) for (let it = 0; it < 6; it++) { if (!this._limitaPulso(L, alvo.q, G.info, lv, alvo.tp)) break;
       this._geoBraco(L, S, W, alvo.q, G); c = this._poloAnatomico(L, S, W, alvo.q, G, 1, 48); }
     const an = this._an; if (an) (an.ant[L] || (an.ant[L] = new V3())).copy(G.pole);
     const I = G.info; this._anInfo = this._anInfo || {};
-    if (I) this._anInfo[L] = { custo: +c.toFixed(2), giro: +I.pr.toFixed(1), pulso: +I.hf.toFixed(1), desvio: +I.hd.toFixed(1), rolo: prev.rolo, ombro: prev.off.toArray().map(v => +v.toFixed(3)) };
+    // carro-interior-v1: + flexão do cotovelo (ângulo braço × antebraço, 0 = reto) e a distância ombro → pulso (testes de articulação)
+    if (I) { const dU = X.p.subVectors(I.E, S).normalize(), dF = (X.p3 || (X.p3 = new V3())).subVectors(W, I.E).normalize();
+      this._anInfo[L] = { custo: +c.toFixed(2), giro: +I.pr.toFixed(1), pulso: +I.hf.toFixed(1), desvio: +I.hd.toFixed(1), rolo: prev.rolo, ombro: prev.off.toArray().map(v => +v.toFixed(3)),
+        cot: +(Math.acos(Math.max(-1, Math.min(1, dU.dot(dF)))) * 180 / Math.PI).toFixed(1), dist: +S.distanceTo(W).toFixed(3), S: S.toArray().map(v => +v.toFixed(3)), E: I.E.toArray().map(v => +v.toFixed(3)) }; }
     return S;
   }
 
   // gira a mão no pulso (peso w) para o giro do antebraço e o pulso ficarem dentro de LIM_SOLTA; usa os vetores do último info() de
   // _poloAnatomico (antebraço dF, palma pf, lado do polegar rd, dedos dH). Devolve true se girou
-  _limitaPulso(L, q, I, w) {
+  _limitaPulso(L, q, I, w, tp0 = 0) {
     if (!I) return false;
     const R = this._an, A = LIM_SOLTA, Z = this._lp || (this._lp = { q: new Q4(), q2: new Q4(), v: new V3(), i: new Q4() });
     let mudou = false; const DG = Math.PI / 180;
-    const ex = Math.abs(I.pr) > A.pron ? (Math.abs(I.pr) - A.pron) * Math.sign(I.pr) : 0;
+    // maos-v26: na ESQUERDA (e na marreta: tp0), giro do antebraço até 2° além de LIM_SOLTA (ainda dentro do teste: 80°) não trava a correção do pulso
+    const tp = L === 'E' ? 2 : tp0, ex = Math.abs(I.pr) > A.pron + tp ? (Math.abs(I.pr) - A.pron) * Math.sign(I.pr) : 0;
     if (ex) { // giro do antebraço (que leva a mão): volta em torno do antebraço
       const sgn = L === 'D' ? 1 : -1; Z.q.setFromAxisAngle(Z.v.copy(R.dF).multiplyScalar(-sgn), -ex * DG); mudou = true;
       Z.q2.copy(Z.i).slerp(Z.q, w); q.premultiply(Z.q2); }
@@ -824,6 +854,14 @@ float pzN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     F.A.multiply(rel['pc' + L]).multiply(F.Rx.makeRotationX(-c2)); poe('pc' + L, F.A);
   }
 
+  // parkour-v1: peso de cada vértice na mão/dedos ESQUERDOS (o antebraço perto do pulso pega um pouco: o sangue escorre)
+  _marcaSangue(g) {
+    const si = g.attributes.skinIndex, sw = g.attributes.skinWeight; if (!si || !sw) return;
+    const k = new Map(); for (const n in this.ossos) { if (n === 'maoE' || /^(d[0-3][abc]|p[abc])E$/.test(n)) k.set(this.ossos[n], 1); else if (n === 'anteE') k.set(this.ossos[n], 0.12); }
+    const a = new Float32Array(si.count);
+    for (let v = 0; v < si.count; v++) { let s = 0; for (let c = 0; c < 4; c++) { const w = k.get(si.getComponent(v, c)); if (w) s += w * sw.getComponent(v, c); } a[v] = Math.min(1, s); }
+    g.setAttribute('aSang', new THREE.BufferAttribute(a, 1));
+  }
   setPele(c) {
     this.pele.set(c); const cor = this.geo.attributes.color, a = cor.array, b = this.corBase, pm = this.peleMul, p = this.pele;
     for (let v = 0; v < pm.length; v++) if (pm[v]) { a[v * 3] = p.r * b[v * 3]; a[v * 3 + 1] = p.g * b[v * 3 + 1]; a[v * 3 + 2] = p.b * b[v * 3 + 2]; }
@@ -870,7 +908,7 @@ float pzN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
   }
   // antes da pose da arma: avança o tempo das animações e decide qual arma aparece
   avancar(dt, P) {
-    this.tPronto += dt;
+    this.tPronto += dt; this._dtA = Math.min(0.1, dt); // maos-v26: passo do quadro (soltaCorre)
     // armas-v2: a recarga agora é do jogo (armas_jogo.js chama recarregar com o tempo de verdade); pegar munição não anima mais
     if (this.faixaT > 0) this.faixaT -= dt;
     let o = {};
@@ -882,6 +920,9 @@ float pzN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     }
     // a arma mostrada acompanha a do jogo quando nada está tocando (ex.: setWeapon sem animação)
     if (!this.anim && this.fila.length === 0 && this.armaVisivel !== P.w) this.armaVisivel = P.w;
+    // parkour-v1: pose das mãos dos movimentos de parkour/escada (parkour/maos_pk.js), no espaço da câmera, misturada por pk.w
+    const pk = this.pk; if (pk && pk.w > 0.001) { const w = Math.min(1, pk.w); o = Object.assign({}, o); o.baixa = Math.max(o.baixa || 0, w);
+      for (const L of ['D', 'E']) { if (!pk[L]) continue; o['l' + L] = Math.max(o['l' + L] || 0, w); o['p' + L] = pk[L]; o['r' + L] = pk['r' + L]; o['f' + L] = dedosNum(pk['f' + L], null); } }
     this.o = o; this.baixa = o.baixa || 0; this.inc = o.inc || 0;
     return this.armaVisivel;
   }
@@ -889,7 +930,7 @@ float pzN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
   // depois da pose da arma: ossos
   atualizar(P, m, iv, visao) {
     const T = this._tmp, G = this.g, o = this.o || {};
-    this.mesh.visible = !P.dead;
+    this.mesh.visible = !P.dead && !(P.dirigindo && P.dirigindo.camModo); // veiculos-v1: 3ª pessoa no carro = sem mãos
     if (P.dead) return;
     this.raiz.position.copy(P.vmRoot.position); this.raiz.quaternion.copy(P.vmRoot.quaternion);
     this.raiz.updateMatrix(); // os ossos são filhos da raiz (que acompanha a câmera)
@@ -918,7 +959,8 @@ float pzN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     // armas-v2.1: arma de fogo na mão: ombros da pose da arma (direito perto da coronha, esquerdo mais para dentro e baixo: o antebraço sobe de baixo)
     const of = iv === 2 && this.ombrosFogo;
     if (of) { S.D.set(of.D.x + atraso, of.D.y + comum - bal, of.D.z); S.E.set(of.E.x + atraso, of.E.y + comum + bal, of.E.z); }
-    const mostra = this.mostrarOmbros && (!visao || (visao.ligado && visao.ombros));
+    const omb = this.pegadaExtra && this.pegadaExtra.ombros; if (omb) { S.D.copy(omb.D); S.E.copy(omb.E); } // carro-interior-v1: dirigindo = ombros do corpo no banco (veiculos.maos)
+    const mostra = this.mostrarOmbros && (!visao || (visao.ligado && visao.ombros)) && !omb;
     // armas-v2.1: o deltoide da malha não aparece mais (era o "ombro inteiro e nítido"); o osso continua como âncora do IK. No lugar: a ponta
     // desfocada no extremo do canto, que anda com o mesmo passo/respiração/giro (deslocamento em meia-altura da tela; esquerda espelhada em x)
     for (const L of ['D', 'E']) { const b = this.ossosList[this.ossos['ombro' + L]]; b.position.copy(S[L]); b.quaternion.identity(); b.scale.setScalar(0); }
@@ -929,17 +971,33 @@ float pzN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     const ps = this._pose || (this._pose = {}); ps.ombroD = S.D.y; ps.ombroE = S.E.y; ps.atraso = atraso; ps.x = ombro[0]; // lido por `pose` (cópia)
     // ---- alvos das mãos: pegada da arma (no modelo) ou repouso; misturado com a animação
     m.updateMatrix();
-    const peg = (iv === 2 && this.pegadaFogo) || PEGADAS[iv] || PEGADAS[0]; // armas-v2: pegada da arma de fogo montada (armas_jogo.js)
+    let peg2 = null; const peg0 = (iv === 2 && this.pegadaFogo) || PEGADAS[iv] || PEGADAS[0]; // armas-v2: pegada da arma de fogo montada (armas_jogo.js)
+    // maos-v26: marreta — a mão da frente (D) anda no cabo (golpe.js: m.userData.mD = posição no cabo; parado 40 cm da mão de trás)
+    if (iv === 1 && m.userData.mD !== undefined) { const pm = this._pegM || (this._pegM = { D: { ...PEGADAS[1].D, p: [...PEGADAS[1].D.p] }, E: PEGADAS[1].E }); pm.D.p[1] = m.userData.mD; peg2 = pm; }
+    const ext = this.pegadaExtra; // veiculos-v1: dirigindo — mãos no volante (m = matriz do aro no espaço da câmera)
+    const peg = (ext && ext.peg) || peg2 || peg0;
+    // maos-v26: correndo com arma curta (armas_jogo.js: soltaCorre) a mão de apoio solta devagar (~1,4 s para ir/voltar: sem salto de quadro)
+    { const d = (this.soltaCorre || 0) - (this._soltaC || 0), v = (this._dtA || 0.016) / 1.4; this._soltaC = (this._soltaC || 0) + Math.max(-v, Math.min(v, d)); }
     for (const L of ['D', 'E']) {
       const pg = peg[L];
       const alvo = this._alvo(L) || (this._alvos = this._alvos || {}, this._alvos[L] = { p: new V3(), q: new Q4(), f: new Float32Array(60) });
       alvo.cabo = null; alvo.livre = pg ? 0 : 1;
       if (pg && pg.apoio && this.poseQ && (this.K3p?.[pg.pose] || this.K3)) this._apoio(alvo, pg.pose); // V3.1: mão de apoio = mão direita · K (do Blender)
-      else if (pg) this._pegada(m, pg, L === 'D', alvo);
+      else if (pg) this._pegada(ext && ext.peg ? ext.m : m, pg, L === 'D', alvo);
+      // carro-interior-v1: ação da mão na cabine (chave, freio de mão, porta-luvas, quebra-sol, botão do vidro, multimídia, buzina…):
+      // veiculos.js dá o ponto (espaço da câmera), a direção dos dedos e a pose; a mão sai do volante e volta com peso w (suave)
+      const ac = ext && ext.acao && ext.acao[L];
+      if (ac && ac.w > 0) this._acaoCabine(L, alvo, ac);
+      // maos-v26: a mão de APOIO da arma de fogo (esquerda) não é rígida: o pulso que passar do limite gira a mão até metade do excesso
+      // (a palma continua no mesmo ponto; só a mão inclina uns graus no cabo/guarda-mão). A direita (gatilho) não muda.
+      // Arma longa: só correndo (parada/andando, girar a mão trocava o cotovelo e o braço entrava de lado na tela)
+      if (L === 'E' && pg && iv === 2) alvo.livre = APOIO_LIVRE * (pg.apoio ? 1 : run);
+      alvo.tp = iv === 1 ? 2 : 0; if (iv === 1 && pg) alvo.livre = MARRETA_LIVRE; // maos-v26: marreta — o pulso que passar do limite gira a mão uns graus no cabo (o taco não muda)
+      if (L === 'E') this._cotE = !!(pg && iv === 2); // custo COT_E só com a mão esquerda na arma de fogo (itens/celular/taco não mudam)
       // maos-v25: coronhada de arma curta — a mão esquerda solta a arma e vai para o repouso (antes seguia a arma girada e o braço tapava a tela)
       // (vai para baixo, fora da tela: o repouso normal deixava o braço passar perto da câmera)
-      const solta = L === 'E' && pg ? (this.soltaE || 0) : 0;
-      if (solta > 0) { const sp = solta * solta * (3 - 2 * solta); alvo.p.x -= 0.08 * sp; alvo.p.y -= 0.32 * sp; alvo.p.z += 0.06 * sp; alvo.livre = sp;
+      const solta = L === 'E' && pg ? Math.max(this.soltaE || 0, this._soltaC || 0) : 0;
+      if (solta > 0) { const sp = solta * solta * (3 - 2 * solta); alvo.p.x -= 0.08 * sp; alvo.p.y -= 0.32 * sp; alvo.p.z += 0.06 * sp; alvo.livre = Math.max(alvo.livre, sp);
         const fa = POSE_ARR('relaxada'); for (let i = 0; i < fa.length; i++) alvo.f[i] = lerp(alvo.f[i], fa[i], sp); }
       if (!pg) { // mão sem pegada (esquerda livre): pronta, embaixo à esquerda, viva — respira, balança ao andar e "bombeia" ao correr
         // armas-v2.1: antes ficava parada (só um seno pequeno); agora segue o passo (lado e altura), o atraso do giro da câmera e a respiração
@@ -964,13 +1022,24 @@ float pzN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
         }
         // armas-v2.1: mão em animação também respira e acompanha o passo (não fica dura no meio da ação)
         T.b.x += (L === 'D' ? -bal : bal) * 0.5 * kx; T.b.y += comum * 0.8;
-        alvo.p.lerp(T.b, l);
         T.q.setFromEuler(T.e.set(ra[0], L === 'D' ? ra[1] : -ra[1], L === 'D' ? -ra[2] : ra[2]));
+        // parkour-v1: a mão LIVRE (sem pegada) vai do repouso dela mesma direto ao apoio (m); a da pegada passa pelo REPOUSO (maos_pk.js)
+        const pk = this.pk, pa2 = !pg && pk && pk.w > 0.001 && pk['a' + L];
+        if (pa2) { const r2 = pk['ra' + L], m2 = pk.m ?? 1, q2 = this._qPk || (this._qPk = new Q4());
+          T.b.set(pa2[0] * kx, pa2[1], pa2[2]).sub(alvo.p).multiplyScalar(m2).add(alvo.p);
+          q2.setFromEuler(T.e.set(r2[0], L === 'D' ? r2[1] : -r2[1], L === 'D' ? -r2[2] : r2[2])); T.q.copy(alvo.q).slerp(q2, m2); }
+        alvo.p.lerp(T.b, l);
         alvo.q.slerp(T.q, l);
         const fp = o['f' + L]; if (fp) for (let i = 0; i < fp.length; i++) alvo.f[i] = lerp(alvo.f[i], fp[i], l);
       }
       alvo.kRolo = alvo.cabo ? Math.max(0, 1 - l) * (1 - (ov ? ov.w : 0)) * (1 - solta) : 0; // giro no cabo some aos poucos quando a mão sai do cabo
-      if (pg && l > 0) alvo.livre = l * (1 - (ov ? ov.w : 0));
+      if (pg && l > 0) alvo.livre = Math.max(alvo.livre, l * (1 - (ov ? ov.w : 0)));
+      // parkour-v1: durante o movimento a mão está solta de vez (livre = 1): com livre = l pequeno (início/fim da mistura) o pulso que passava do
+      // limite só era corrigido em parte e aparecia torto (desvio ulnar ~40°) por 1–2 quadros
+      // e solta devagar depois (0,4 s): cortar de 1 para 0 no último quadro fazia o pulso pular de volta para o limite da pegada
+      { const lp = this._lvPk || (this._lvPk = { D: 0, E: 0 });
+        lp[L] = this.pk && this.pk.w > 0.001 && this.pk[L] || l > 0 && this.anim && ANIMS[this.anim.nome]?.livre ? 1 : Math.max(0, lp[L] - (this._dtA || 0.016) / 0.4);
+        if (lp[L] > 0) alvo.livre = Math.max(alvo.livre, lp[L]); }
       if (this.v3) this._braco3(L, S[L], alvo); else this._braco(L, S[L], alvo);
     }
     // ---- item na mão e faixa
@@ -1031,6 +1100,31 @@ float pzN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     T.m2.multiplyMatrices(m.matrix, T.m);
     T.m2.decompose(alvo.p, alvo.q, T.d);
     alvo.f.set(POSE_ARR(pg.pose));
+  }
+
+  // carro-interior-v1: leva a mão do volante até a peça da cabine. Gira a mão o mínimo para os dedos apontarem em ac.dir (sem torcer o punho:
+  // o rolo da pegada do volante fica) e põe o PULSO a ac.alc antes do ponto, para a ponta dos dedos/palma chegar na peça. Dedos na pose ac.pose.
+  _acaoCabine(L, alvo, ac) {
+    const T = this._acT || (this._acT = { d: new V3(), q: new Q4(), q2: new Q4(), p: new V3() }), w = ac.w;
+    let dl = null; if (this.rel3 && this.rel3['d1a' + L]) dl = T.d.setFromMatrixPosition(this.rel3['d1a' + L]).normalize(); else dl = T.d.set(0, 0, -1);
+    if (ac.palma && this.rel3 && this.rel3['d0a' + L]) {
+      // carro-interior-v1: orientação inteira pela peça — dedos em ac.dir e a palma virada para ac.palma (o frame da mão é o do bind:
+      // dedos = pulso → base do médio; palma = normal do plano indicador/mínimo, como no teste de articulações)
+      const sg = L === 'D' ? 1 : -1, pos = (n) => new V3().setFromMatrixPosition(this.rel3[n + L]);
+      const HF = this._hf || (this._hf = {}), hf = HF[L] || (HF[L] = (() => { const d = pos('d1a').normalize(), pl = new V3().crossVectors(pos('d0a'), pos('d3a')).multiplyScalar(sg);
+        pl.addScaledVector(d, -pl.dot(d)).normalize(); return new THREE.Matrix4().makeBasis(d, pl, new V3().crossVectors(d, pl)); })());
+      const d2 = ac.dir, p2 = T.p.copy(ac.palma).addScaledVector(d2, -ac.palma.dot(d2)).normalize();
+      const M2 = (this._hm || (this._hm = new THREE.Matrix4())).makeBasis(d2, p2, new V3().crossVectors(d2, p2)), Mt = (this._ht || (this._ht = new THREE.Matrix4())).copy(hf).transpose();
+      T.q2.setFromRotationMatrix(M2.multiply(Mt)); // q · (frame do bind) = frame pedido
+    } else {
+    const df = dl.clone().applyQuaternion(alvo.q).normalize();
+    T.q2.setFromUnitVectors(df, ac.dir).multiply(alvo.q); // mão girada (dedos para a peça)
+    }
+    if (ac.rolo) T.q2.premultiply(T.q.setFromAxisAngle(ac.dir, ac.rolo));
+    T.p.copy(ac.p).addScaledVector(ac.dir, -ac.alc);
+    alvo.p.lerp(T.p, w); alvo.q.slerp(T.q2, w);
+    const fa = POSE_ARR(ac.pose); for (let i = 0; i < fa.length; i++) alvo.f[i] = lerp(alvo.f[i], fa[i], w);
+    alvo.cabo = null; alvo.livre = Math.max(alvo.livre || 0, 0.55 * w);
   }
 
   // V3.1: mão de apoio da pistola = mão direita (já posta) · K (frame da mão esquerda no frame da direita, do Blender)

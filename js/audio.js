@@ -196,6 +196,8 @@ export class Audio {
     const g = c.createGain(); g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     o.connect(g); g.connect(dest); o.start(t); o.stop(t + dur + 0.05);
   }
+  // maos-v26: estalo curto do acerto (marcador); na morte, um segundo toque mais grave
+  acerto(morte) { if (!this.ctx) return; this.tone(0.045, 2600, 2000, 0.09, 'triangle', this.master); if (morte) this.tone(0.09, 900, 600, 0.08, 'triangle', this.master); }
   swing() { if (!this.ctx) return; this.noise(0.18, 900, 1.5, 0.12, 'bandpass', 0.05, 1.5); }
   hit(p) { if (!this.ctx) return; const d = this._fonte(p, 'impacto', 0.2); if (!d) return; this.noise(0.15, 500, 1, 0.6, 'lowpass', 0.005, 1, d); this.tone(0.12, 140, 60, 0.5, 'sine', d); }
   flesh(p) { if (!this.ctx) return; const d = this._fonte(p, 'impacto', 0.25); if (!d) return; this.noise(0.22, 700, 2, 0.5, 'lowpass', 0.002, 0.6, d); this.tone(0.15, 90, 40, 0.5, 'sine', d); }

@@ -3,9 +3,10 @@ import * as THREE from 'three';
 import { makeTemplates, genBuilding, COLLIDERS, HOLES, pip as pipH, encCol, farRoofColor, R as REG, uvOf } from './houses.js';
 import { placeTables, placeTablesGen, tableGeometry, TABLE } from './furniture.js';
 import { Interiores } from './interiores/index.js';
-import { lootFor, frutasFor, toWorld } from './loot.js';
+import { lootMesa, toWorld } from './loot.js';
 import { LIM, Lote, geometrias, materialCaco, materialDaPeca, materialPorta, temVidro, pzShiftCPU } from './destrocos.js';
 import { Natureza } from './natureza.js';
+import { quebraMovel, passoMovel } from './destroco_movel.js'; // destroco-v1: destroço de móvel/eletrodoméstico
 
 export const CELL = 48;
 const WALL_T = 0.25;
@@ -218,11 +219,11 @@ export class World {
   _ground() {
     const { W, H, R, rw } = this;
     const g = new THREE.Mesh(new THREE.PlaneGeometry(W, H, 48, 48), this.mats.ground); g.receiveShadow = true;
-    g.rotation.x = -Math.PI / 2; this.scene.add(g);
+    g.rotation.x = -Math.PI / 2; this.scene.add(g); this.groundMesh = g; // mineracao-v1: a mina (mineracao/terreno.js) recorta buracos
     const outer = new THREE.Mesh(new THREE.PlaneGeometry(W * 4, H * 4, 16, 16), new THREE.MeshLambertMaterial({ color: 0x4a5634 }));
-    outer.rotation.x = -Math.PI / 2; outer.position.y = -0.4; this.scene.add(outer);
-    const body = rw.createRigidBody(R.RigidBodyDesc.fixed());
-    rw.createCollider(R.ColliderDesc.cuboid(W, 1, H).setTranslation(0, -1, 0).setFriction(0.9), body);
+    outer.rotation.x = -Math.PI / 2; outer.position.y = -0.4; this.scene.add(outer); this.outerMesh = outer;
+    const body = rw.createRigidBody(R.RigidBodyDesc.fixed()); this.groundBody = body;
+    this.groundCol = rw.createCollider(R.ColliderDesc.cuboid(W, 1, H).setTranslation(0, -1, 0).setFriction(0.9), body); // mineracao-v1: trocado por faixas quando há buraco
     // paredes invisíveis na borda do mapa
     const t = 1, h = 40;
     rw.createCollider(R.ColliderDesc.cuboid(W / 2, h, t).setTranslation(0, h, -H / 2 - t), body);
@@ -512,7 +513,17 @@ export class World {
     });
     this.scene.add(this.carMesh);
   }
+  // veiculos-v1: o carro do mapa de índice i vira carro dirigível (veiculos.js põe o seu no mesmo lugar). O corpo NÃO é removido
+  // (outros sistemas guardam referência a this.cars[i]: apocalipse, praça); fica desligado, sem dono e com a instância escondida.
+  retirarCarro(i) {
+    const car = this.cars[i]; if (!car || car.i !== i || car.retirado) return false;
+    for (let n = 0; n < car.body.numColliders(); n++) this.owner.delete(car.body.collider(n).handle);
+    car.body.setEnabled(false); car.retirado = true; car.sleep = true;
+    this._carMatrix(car); this.carMesh.instanceMatrix.needsUpdate = true;
+    return true;
+  }
   _carMatrix(car) {
+    if (car.retirado) { this.carMesh.setMatrixAt(car.i, _m.makeScale(0, 0, 0)); return; } // veiculos-v1
     const p = car.body.translation(), r = car.body.rotation();
     const a = car.amassa || 0; // Cidade parte 3: lataria amassa com o dano (teto baixa, lados abrem um pouco)
     this.carMesh.setMatrixAt(car.i, _m.compose(_p.set(p.x, p.y, p.z), _q.set(r.x, r.y, r.z, r.w), _s.set(1 + a * 0.25, 1 - a, 1 + a * 0.1)));
@@ -774,6 +785,7 @@ export class World {
 
   // ---------------------------------------------------------------- dano e destruição
   hitStatic(own, dmg, point, dir, force, rad = 0.5) {
+    if (own.type === 'base') return this.game.sobrev ? this.game.sobrev.base.dano(own.ref, dmg, point, dir, force) : false; // sobrevivencia-v1: peças construídas
     if (own.type === 'divisoria' || own.type === 'escada' || own.type === 'movel' || own.type === 'quintal' || own.type === 'muroq') return this.interiores.hit(own, dmg, point, dir, force);
     if (own.type === 'sub') return this._damageSubs(own.ref.parent, point, dmg, rad, dir, force);
     if (own.type === 'door') return this.hitDoor(own.ref, dmg, point, dir, force);
@@ -944,6 +956,8 @@ export class World {
     if (shatter) this._shatter(g.x, g.y, g.z, ch.q, g.sx, g.sy, g.sz, ch.col, ch.kind === 0, dir, force, mat, ch.cv);
     else this._spawnBody(g.x, g.y, g.z, ch.q, [{ o: [0, 0, 0], s: [g.sx, g.sy, g.sz], col: ch.col, cv: ch.cv }], this._placa(ch), null, 0, 'whole');
   }
+  // destroco-v1: móvel/eletrodoméstico/objeto de quintal quebrado (destroco_movel.js)
+  _quebraMovel(o) { return quebraMovel(this, o); }
   _placa(ch) { return ch.kind === 2 ? this.debrisSlab : ch.kind === 1 && ch.t !== 'gable' ? this.debrisRoof : this.debrisWall; }
 
   // Cidade parte 3: quebra POR MATERIAL. mat = alvenaria | concreto | vidro | madeira | metal | aluminio | ferro | telha | tecido |
@@ -1213,7 +1227,7 @@ export class World {
     _m2.compose(_p.set(p.x, p.y, p.z), _q.set(r.x, r.y, r.z, r.w), _s.set(1, 1, 1));
     _m.compose(_p.set(pt.o[0], pt.o[1], pt.o[2]), _q.identity(), _s.set(pt.s[0], pt.s[1], pt.s[2])).premultiply(_m2);
     let dono = { x: p.x, y: p.y, z: p.z, col: null, w: this, solta() { if (this.col) { this.w.owner.delete(this.col.handle); this.w.rw.removeCollider(this.col, true); this.col = null; this.w.nColEnt--; } } };
-    if (pt.s[0] * pt.s[1] * pt.s[2] > 0.02 && this.nColEnt < LIM.colEntulho[this.Q.level]) {
+    if (d.kind !== 'movel' && pt.s[0] * pt.s[1] * pt.s[2] > 0.02 && this.nColEnt < LIM.colEntulho[this.Q.level]) { // destroco-v1: móvel não deixa colisor
       if (!this.entBody) this.entBody = this.rw.createRigidBody(this.R.RigidBodyDesc.fixed());
       const cd = d.col.halfExtents(), ct = d.col.translation(), cr = d.col.rotation();
       dono.col = this.rw.createCollider(this.R.ColliderDesc.cuboid(cd.x, cd.y, cd.z).setTranslation(ct.x, ct.y, ct.z).setRotation(cr).setFriction(0.8), this.entBody); this.nColEnt++;
@@ -1475,7 +1489,7 @@ export class World {
     // loot de cima da mesa: vai para o chão (marca a vaga como pega, para não reaparecer na mesa)
     const ui = this.game.invUI, TL = ui && ui.tableLoot;
     if (TL && TL.enabled) {
-      for (const it of lootFor(t, this.buildings[t.b].kind).concat(frutasFor(t, this.buildings[t.b].kind))) {
+      for (const it of lootMesa(t, this.buildings[t.b].kind)) { // sobrevivencia-v1: o mesmo loot (com o filtro de escassez) que aparece na mesa
         const k = TL.key(t.id, it.slot); if (TL.isTaken(t.id, it.slot)) continue;
         const live = TL.live.get(k); if (live && !live.gone) ui.world.remove(live, true);
         TL.take(k); const w = toWorld(t, it); ui.world.spawn(it.id, it.qty, w.x + (Math.random() - .5) * 0.3, 0, w.z + (Math.random() - .5) * 0.3);
@@ -1588,7 +1602,7 @@ export class World {
     if (this.game.praca) this.game.praca.explode(pos, radius, power);
     if (this.game.marcos) this.game.marcos.explode(pos, radius, power);
     if (this.postes) for (const q of this.postes) if (q.alive && Math.hypot(q.x - pos.x, q.z - pos.z) < radius * 0.6) this.breakPoste(q, _v.set(q.x - pos.x, 0.3, q.z - pos.z).normalize().clone(), 6);
-    for (const car of this.cars) { const p = car.body.translation(), d = Math.hypot(p.x - pos.x, p.y - pos.y, p.z - pos.z); if (d < radius) this._danoCarro(car, power * 1.6 * (1 - d / radius), pos); }
+    for (const car of this.cars) { if (car.retirado) continue; const p = car.body.translation(), d = Math.hypot(p.x - pos.x, p.y - pos.y, p.z - pos.z); if (d < radius) this._danoCarro(car, power * 1.6 * (1 - d / radius), pos); }
     const push = (body, mul) => {
       const p = body.translation(); const dx = p.x - pos.x, dy = p.y - pos.y, dz = p.z - pos.z;
       const d = Math.hypot(dx, dy, dz); if (d > radius * 1.6) return;
@@ -1596,7 +1610,8 @@ export class World {
       body.applyImpulse({ x: dx * k * 0.05, y: (Math.abs(dy) + 2) * k * 0.05, z: dz * k * 0.05 }, true);
     };
     for (const d of this.debris) { const p = d.body.translation(); if (Math.hypot(p.x - pos.x, p.y - pos.y, p.z - pos.z) < radius * 1.6) { this.wake(d); push(d.body, 1); } }
-    for (const car of this.cars) push(car.body, 0.6);
+    for (const car of this.cars) if (!car.retirado) push(car.body, 0.6);
+    this.game.veiculos?.explosao?.(pos, radius, power); // veiculos-v1: carros usáveis levam dano e empurrão
     for (const t of this.dynTrees) push(t.body, 0.5);
   }
 
@@ -1622,6 +1637,7 @@ export class World {
     for (let k = this.debris.length - 1; k >= 0; k--) {
       const d = this.debris[k];
       if (!d) continue;
+      if (d.kind === 'movel') { passoMovel(this, d, pl); continue; } // destroco-v1: móvel quebrado nunca vira corpo fixo nem colisor de entulho
       if (d.fixed) { if (d.parts.length === 1 && d.kind !== 'slab' && this.time - (d.fixT || 0) > 0.6 && nf < 6) { nf++; this._fundeCorpo(d); } continue; } // fundir entulho parado
       if (d.body.isSleeping()) {
         if (!d.sleep) { this._itemMatrix(d); d.sleep = true; d.st = this.time; }
@@ -1653,6 +1669,7 @@ export class World {
     }
     let carDirty = false;
     for (const car of this.cars) {
+      if (car.retirado) continue; // veiculos-v1
       if (car.alarm > 0) { car.alarm -= dt; if (((car.alarm * 4) | 0) % 2 === 0) this.audio.alarm(car.body.translation(), dt); }
       if (car.body.isSleeping()) { if (!car.sleep) { this._carMatrix(car); car.sleep = true; carDirty = true; } continue; }
       car.sleep = false; this._carMatrix(car); carDirty = true;

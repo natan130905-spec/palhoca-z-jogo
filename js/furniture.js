@@ -36,7 +36,8 @@ export function corners(o, pad = 0) {
 // obstáculos do térreo de um prédio (paredes, muro, parede interna), áreas de porta, caixas e árvores próximas
 export function obstaclesFor(world, b) {
   const walls = [], doors = [];
-  for (const ch of b.cell.chunks) {
+  for (const ch0 of b.cell.chunks) {
+    const ch = ch0.mesa ? { ...ch0, ...ch0.mesa } : ch0; // destroco-v1: painel interno cortado na porta externa — mesas usam o painel original (não mudam)
     if (ch.b !== b.id || ch.kind !== 0 || ch.y - ch.sy / 2 > 1.2) continue;
     const a = yawOf(ch.q);
     walls.push(obb(ch.x, ch.z, ch.sx / 2, ch.sz / 2, a));
@@ -46,7 +47,8 @@ export function obstaclesFor(world, b) {
   const [bx0, bx1, bz0, bz1] = b.bb;
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
     const X = b.cell.cx + dx, Z = b.cell.cz + dz; if (X < 0 || Z < 0 || X >= world.NX || Z >= world.NZ) continue;
-    for (const ch of world.cells[Z * world.NX + X].chunks) {
+    for (const ch0 of world.cells[Z * world.NX + X].chunks) {
+      const ch = ch0.mesa ? { ...ch0, ...ch0.mesa } : ch0; // destroco-v1: painel interno cortado na porta externa — mesas usam o painel original (não mudam)
       if (ch.b === b.id || (ch.t !== 'door' && ch.t !== 'roll') || ch.y - ch.sy / 2 > 1.2) continue;
       if (ch.x < bx0 - 3 || ch.x > bx1 + 3 || ch.z < bz0 - 3 || ch.z > bz1 + 3) continue;
       doors.push(obb(ch.x, ch.z, ch.sx / 2 + 0.25, ch.sz / 2 + 1.2, yawOf(ch.q)));
@@ -89,7 +91,8 @@ export function* circulationGridGen(b) {
     const i0 = Math.max(0, Math.floor((cx - ex - x0) / G)), i1 = Math.min(nx - 1, Math.ceil((cx + ex - x0) / G)), j0 = Math.max(0, Math.floor((cz - ez - z0) / G)), j1 = Math.min(nz - 1, Math.ceil((cz + ez - z0) / G));
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const dx = x0 + i * G - cx, dz = z0 + j * G - cz; if (Math.abs(dx * c - dz * sn) <= hx + pad && Math.abs(dx * sn + dz * c) <= hz + pad) mask[j * nx + i] = 0; } };
   const seeds = []; let nch = 0;
-  for (const ch of b.cell.chunks) {
+  for (const ch0 of b.cell.chunks) {
+    const ch = ch0.mesa ? { ...ch0, ...ch0.mesa } : ch0; // destroco-v1: painel interno cortado na porta externa — mesas usam o painel original (não mudam)
     if (ch.b !== b.id || ch.kind !== 0) continue;
     if ((++nch & 31) === 0) yield;
     const a = yawOf(ch.q), c = Math.cos(a), sn = Math.sin(a);

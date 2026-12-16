@@ -1,6 +1,9 @@
 // Ícones próprios do Palhoça Z (SVG de traço simples, sem imagens externas).
 import { ARMAS, CALIBRES } from './armas_dados.js';
 import { ACESSORIOS } from './acessorios.js';
+import { ART_SV } from './sobrevivencia/itens_sv.js';
+import { ART_VEIC } from './veiculos_dados.js'; // veiculos-v1
+import { ART_MIN } from './mineracao/itens_min.js'; // mineracao-v1
 const P = {
   heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
   food: '<path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M16 3c-2 1-3 4-3 7h3v11"/>',
@@ -13,6 +16,8 @@ const P = {
   atk: '<path d="M4 20L15 9"/><path d="M14 4l6 6-3 1-4-4 1-3z"/><path d="M6 15l3 3"/>',
   jump: '<path d="M6 14l6-6 6 6M6 19l6-6 6 6"/>',
   run: '<circle cx="14" cy="4.5" r="1.8"/><path d="M9 21l3-6-3-3 3-5 4 3 3 1M12 15l4 2 1 4M9 12l-4 1"/>',
+  agachar: '<circle cx="12" cy="6" r="2"/><path d="M8 21l2-5 4-1 1-4-4-1-3 3M14 15l3 6M7 21h3"/>',
+  olho: '<path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.6"/>',
   light: '<path d="M4 10h8l4-3v10l-4-3H4z"/><path d="M19 8l2-1M19 12h2M19 16l2 1"/>',
   hand: '<path d="M8 13V6a1.5 1.5 0 0 1 3 0v6M11 11V4.5a1.5 1.5 0 0 1 3 0V11M14 11V6a1.5 1.5 0 0 1 3 0v8a6 6 0 0 1-6 6h-1a5 5 0 0 1-4-2l-3-4a1.5 1.5 0 0 1 2.3-2L8 14"/>',
   door: '<rect x="6" y="3" width="12" height="18" rx="1"/><path d="M15 12h.01"/>',
@@ -107,7 +112,10 @@ for (const [cal, c] of Object.entries(CALIBRES)) for (const [tipo, id] of Object
     : `<path d="M${x} 22V11c0-3 1.4-5.5 2.8-6.5 1.4 1 2.8 3.5 2.8 6.5v11z" fill="${corpo}"/><path d="M${x + 0.7} 10.4c.2-2.6 1.1-4.6 2.1-5.4 1 .8 1.9 2.8 2.1 5.4z" fill="${ponta}"/>`;
   ART[id] = [1, 1, `<g ${O}>${cap(3.5)}${cap(9.7)}${cap(15.9)}</g>${tipo !== 'comum' ? `<path d="M3 21.5h18" stroke="${ponta}" stroke-width="2"/>` : ''}`];
 }
+for (const [id, a] of Object.entries(ART_VEIC)) if (!ART[id]) ART[id] = a; // veiculos-v1
 const ART_BOX = [1, 1, `<rect x="4" y="6" width="16" height="14" rx="1.5" fill="#8a7a5a" ${O}/><path d="M4 10h16" ${O}/>`];
+Object.assign(ART, ART_SV); // sobrevivencia-v1: desenhos dos itens novos
+for (const [id, a] of Object.entries(ART_MIN)) if (!ART[id]) ART[id] = a; // mineracao-v1
 export function itemArt(id) { return ART[id] || ART_BOX; }
 // desenho colorido do item na proporção da grade (w×h células); cls extra opcional
 export function itemSvg(id, cls = 'iart') { const [w, h, body] = itemArt(id); return `<svg viewBox="0 0 ${w * 24} ${h * 24}" class="${cls}" aria-hidden="true" preserveAspectRatio="xMidYMid meet">${body}</svg>`; }

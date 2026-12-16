@@ -6,6 +6,9 @@
 // (o mesmo da pistola antiga, que ela substitui: saves, atalhos e baús antigos continuam valendo).
 import { ITENS_ARMAS, ITENS_MUNICAO } from './armas_dados.js';
 import { ITENS_ACESSORIOS } from './acessorios.js';
+import { ITENS_SV, CATS_SV } from './sobrevivencia/itens_sv.js'; // sobrevivencia-v1: comida crua/estragada, roupas, materiais
+import { ITENS_VEIC } from './veiculos_dados.js';
+import { ITENS_MIN } from './mineracao/itens_min.js'; // mineracao-v1: pá, picareta e materiais do chão
 export const CATS = {
   arma: { name: 'Arma', color: '#c8322a' }, municao: { name: 'Munição', color: '#e8b923' }, comida: { name: 'Comida', color: '#8fbf4a' },
   medico: { name: 'Médico', color: '#e9e4d4' }, explosivo: { name: 'Explosivo', color: '#ff7a3d' }, material: { name: 'Material', color: '#a3a9ae' },
@@ -28,13 +31,17 @@ export const ITEMS = {
   pregos:      { name: 'Pregos',          cat: 'material',  stack: 99, abbr: 'PRG', color: 0x8d9196, size: [0.12, 0.06, 0.08], grid: [1, 1] },
   // ferramenta (Etapa 3): necessária para construir baús; não é consumida
   martelo:     { name: 'Martelo',         cat: 'ferramenta', stack: 1, abbr: 'MTL', color: 0x6a6f74, size: [0.32, 0.05, 0.12], tool: true, grid: [3, 1] },
-  // mapa-v1: celular com o app Mapa (mapa_celular.js). Usar (barra rápida, ficha, tecla M ou toque no minimapa) abre/fecha; não se gasta
+  // mapa-v1: celular com o app Mapa (mapa_celular.js). Usar (barra rápida, ficha ou tecla M) abre/fecha; não se gasta
   celular:     { name: 'Celular',         cat: 'ferramenta', stack: 1, abbr: 'CEL', color: 0x1c1f24, size: [0.075, 0.012, 0.155], celular: true, grid: [1, 2] },
 };
 
 for (const [id, d] of Object.entries(ITENS_ARMAS)) if (id !== 'pistola_9') ITEMS[id] = { ...d, weapon: 2 };
 for (const [id, d] of Object.entries(ITENS_MUNICAO)) if (!ITEMS[id]) ITEMS[id] = d;
 for (const [id, d] of Object.entries(ITENS_ACESSORIOS)) ITEMS[id] = d;
+Object.assign(CATS, CATS_SV); for (const [id, d] of Object.entries(ITENS_SV)) if (!ITEMS[id]) ITEMS[id] = d; // sobrevivencia-v1
+// veiculos-v1: peças, bateria, pneu, galão, sucata e caixa de ferramentas (integracao-5: depois da sobrevivência, como pedia o comentário; o galão e a sucata têm o mesmo id/tamanho da sobrevivência; não sobrescreve)
+for (const [id, d] of Object.entries(ITENS_VEIC)) if (!ITEMS[id]) ITEMS[id] = d;
+for (const [id, d] of Object.entries(ITENS_MIN)) if (!ITEMS[id]) ITEMS[id] = d; // mineracao-v1
 
 // receita do baú construído: o martelo é obrigatório e não é gasto; as tábuas são consumidas
 export const CHEST_RECIPE = { tool: 'martelo', consume: [['tabua', 8]] };

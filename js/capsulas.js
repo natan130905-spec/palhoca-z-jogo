@@ -21,14 +21,34 @@ export class Capsulas {
   constructor(scene, audio, nivel = 'leve') {
     this.audio = audio; this.lista = []; this.criadas = 0; this.ejetadas = 0;
     const geo = new THREE.CylinderGeometry(1, 1, 1, nivel === 'leve' ? 6 : 10); geo.rotateX(Math.PI / 2); this.cil = geo; // eixo da cápsula = z
-    this.mat = nivel === 'leve' ? new THREE.MeshLambertMaterial({ color: 0xffffff }) : new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.85, roughness: 0.35 });
+    const mat = (vc) => nivel === 'leve' ? new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: vc }) : new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.85, roughness: 0.35, vertexColors: vc });
+    this.mat = mat(false); this.matCal = mat(true);
     this.grupo = new THREE.Group(); this.grupo.name = 'capsulas'; scene.add(this.grupo);
+    // maos-v29: desenho instanciado — 1 InstancedMesh por forma (cilindro provisório + 1 por calibre), em vez de 1 malha (e 1 material) por
+    // cápsula: com 14 cápsulas no ar eram 14 chamadas de desenho; agora 1 por calibre em uso. O movimento continua igual, em c.m (Object3D
+    // com .geometry/.visible, como a malha de antes): a cada quadro as matrizes das cápsulas vivas vão para a instância da sua forma.
+    this.inst = { cil: this._instancia(geo, this.mat, 'cil') };
+    for (const cal of Object.keys(TIPO)) this.inst[cal] = this._instancia(geo, this.matCal, cal); // geometria do calibre entra ao carregar
     this.geos = {}; this._carrega(); // v27
     for (let i = 0; i < N_CAPSULAS; i++) {
-      const m = new THREE.Mesh(geo, this.mat.clone()); m.visible = false; m.frustumCulled = false; this.grupo.add(m); this.criadas++;
-      this.lista.push({ m, v: new THREE.Vector3(), w: new THREE.Vector3(), vida: 0, chao: 0, quiques: 0 });
+      const m = new THREE.Object3D(); m.visible = false; m.geometry = geo; this.criadas++;
+      this.lista.push({ m, v: new THREE.Vector3(), w: new THREE.Vector3(), vida: 0, chao: 0, quiques: 0, k: 'cil', cor: 0xb08a3c });
     }
     this._i = 0;
+  }
+  _instancia(geo, mat, nome) {
+    const im = new THREE.InstancedMesh(geo, mat, N_CAPSULAS); im.name = 'capsulas:' + nome; im.count = 0; im.visible = false; im.frustumCulled = false;
+    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); if (nome === 'cil') { im.setColorAt(0, _c.set(0xffffff)); im.instanceColor.setUsage(THREE.DynamicDrawUsage); }
+    this.grupo.add(im); return im;
+  }
+  // maos-v29: matrizes das cápsulas vivas → instâncias (chamado no fim de update e ao ejetar)
+  _desenha() {
+    for (const k in this.inst) this.inst[k].count = 0;
+    for (const c of this.lista) {
+      if (c.vida <= 0 || !c.m.visible) continue;
+      const im = this.inst[c.k], i = im.count++; c.m.updateMatrix(); im.setMatrixAt(i, c.m.matrix); if (c.k === 'cil') im.setColorAt(i, _c.set(c.cor));
+    }
+    for (const k in this.inst) { const im = this.inst[k]; im.visible = im.count > 0; if (im.count) { im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; } }
   }
   // v27: baixa as 6 malhas (≈40 KB) uma vez; cada uma vira uma geometria com cor por vértice (a cor do material de cada parte)
   _carrega(base = 'models/capsulas/') {
@@ -43,22 +63,22 @@ export class Capsulas {
           q.applyMatrix4(o.matrixWorld); for (const k of Object.keys(q.attributes)) if (k !== 'position' && k !== 'normal') q.deleteAttribute(k);
           const c = (ms[gr.materialIndex] || ms[0]).color, n = q.attributes.position.count, cor = new Float32Array(n * 3);
           for (let i = 0; i < n; i++) { cor[i * 3] = c.r; cor[i * 3 + 1] = c.g; cor[i * 3 + 2] = c.b; } q.setAttribute('color', new THREE.BufferAttribute(cor, 3)); q.groups = []; partes.push(q); } });
-      const geo = partes.length > 1 ? mergeGeometries(partes) : partes[0]; if (geo) this.geos[cal] = geo; }).catch(() => {});
+      const geo = partes.length > 1 ? mergeGeometries(partes) : partes[0]; if (geo) { this.geos[cal] = geo; this.inst[cal].geometry = geo; } }).catch(() => {});
   }
   // p = ponto de saída (mundo), dir = direção da ejeção (mundo, normalizada), cal = calibre; vBase = velocidade do jogador (mundo)
   ejeta(p, dir, cal, chao, vBase) {
     const c = this.lista[this._i]; this._i = (this._i + 1) % this.lista.length; this.ejetadas++;
     const T = TIPO[cal] || TIPO['9mm'], m = c.m;
     const gv = this.geos[cal]; // v27: malha do calibre (escala 1, cor por vértice) ou o cilindro de antes
-    if (m.material.vertexColors !== !!gv) { m.material.vertexColors = !!gv; m.material.needsUpdate = true; } // troca de programa só quando muda
-    if (gv) { m.geometry = gv; m.scale.set(1, 1, 1); m.material.color.setHex(0xffffff); }
-    else { m.geometry = this.cil; m.scale.set(T[1], T[1], T[0]); m.material.color.setHex(T[2]); }
+    if (gv) { m.geometry = gv; m.scale.set(1, 1, 1); c.k = cal; } // v29: instância do calibre (cor por vértice)
+    else { m.geometry = this.cil; m.scale.set(T[1], T[1], T[0]); c.k = 'cil'; c.cor = T[2]; } // cilindro provisório, cor por instância
     m.position.copy(p); m.visible = true;
     m.quaternion.setFromUnitVectors(_z.set(0, 0, 1), dir);
     const sp = cal === '12' ? 1.6 : 2.6 + Math.random() * 0.8;
     c.v.copy(dir).multiplyScalar(sp); c.v.y += 1.2 + Math.random() * 0.6; if (vBase) c.v.add(vBase);
     c.w.set((Math.random() - 0.5) * 30, (Math.random() - 0.5) * 10, 20 + Math.random() * 20);
     c.vida = 3.5; c.chao = chao; c.quiques = 0; c.giro = 0; c.r = T[1]; c.s0 = gv ? 1 : T[1]; c.cart = cal === '12'; c.piso = this.piso || 'asfalto'; // v27: piso do som
+    this._desenha();
   }
   update(dt) {
     for (const c of this.lista) {
@@ -76,7 +96,8 @@ export class Capsulas {
       }
       if (c.vida < 0.5) m.scale.multiplyScalar(Math.max(0.0001, 1 - dt * 6)); // some encolhendo no fim
     }
+    this._desenha();
   }
   get visiveis() { let n = 0; for (const c of this.lista) if (c.vida > 0) n++; return n; }
 }
-const _z = new THREE.Vector3(), _y = new THREE.Vector3(0, 1, 0), _q = new THREE.Quaternion(), _e = new THREE.Euler();
+const _z = new THREE.Vector3(), _y = new THREE.Vector3(0, 1, 0), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _c = new THREE.Color();

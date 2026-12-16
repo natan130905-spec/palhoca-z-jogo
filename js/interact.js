@@ -34,6 +34,7 @@ export class Interact {
       && !this._blocked(o, f.it.x, f.it.y + 0.1, f.it.z)) return { kind: 'item', ref: f.it };
     if (f.chest) { const h = f.chest.col.handle;
       if (!this._blocked(o, f.chest.x, 0.45, f.chest.z, (c) => c.handle === h)) return { kind: 'chest', ref: f.chest }; }
+    const vt = G.veiculos?.alvo(o, _f); if (vt) return vt; // veiculos-v1: carro usável (porta/porta-malas/capô/roda/tanque)
     // porta: mirando nela (raio de 2,8 m) …
     const R = P.R, hit = P.rw.castRay(new R.Ray({ x: o.x, y: o.y, z: o.z }, { x: _f.x, y: _f.y, z: _f.z }), 2.8, true, R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, P.col, undefined);
     const own = hit && W.owner.get(hit.collider.handle);
@@ -42,6 +43,9 @@ export class Interact {
     const mob = W.interiores && W.interiores.mob, tw = hit ? (hit.timeOfImpact ?? hit.toi) : 2.8;
     const cp = mob && mob.alvoUsar && mob.alvoUsar(o, _f, Math.min(2.6, tw + 0.05));
     if (cp) return { kind: 'pano', ref: cp };
+    // sobrevivencia-v1: móvel para revistar, fogão para cozinhar, peças da base (sobrevivencia/sobrev.js)
+    const sv = G.sobrev && G.sobrev.alvo(o, _f, tw, own);
+    if (sv) return { kind: 'sv', ref: sv };
     // … ou perto (2,2 m), à vista (~40° da mira) e sem parede no meio
     let best = null, bd = 2.2;
     for (const d of W.doors) {
@@ -56,9 +60,11 @@ export class Interact {
   }
   _valid(t) { // o alvo mostrado ainda existe e está ao alcance?
     if (!t) return false; const o = this.g.camera.position;
+    if (t.kind === 'veiculo') return !!this.g.veiculos?.valido(t);
     if (t.kind === 'item') return !t.ref.gone && Math.hypot(t.ref.x - o.x, t.ref.z - o.z) < 2.8;
     if (t.kind === 'chest') return Math.hypot(t.ref.x - o.x, t.ref.z - o.z) < 3.0;
     if (t.kind === 'door') return t.ref.alive && _v.setFromMatrixPosition(this.g.world._doorXf(t.ref)).distanceTo(o) < 3.0;
+    if (t.kind === 'sv') return t.ref.valido(o);
     if (t.kind === 'pano') { const mob = this.g.world.interiores.mob, nb = mob.naoBox.get(t.ref.b), b = nb && nb.get(t.ref.k); return !!b && Math.hypot(b.x - o.x, b.z - o.z) < 3.0; }
     return false;
   }
@@ -70,8 +76,10 @@ export class Interact {
     const M = this.g.player?.maos; // V3: só a apresentação (braços); a ação é a mesma de antes
     if (t.kind === 'item') { const q0 = t.ref.qty; U.tryPickup(t.ref); if (M && (t.ref.gone || t.ref.qty < q0)) M.pegar(t.ref.id); }
     else if (t.kind === 'chest') { U.openChest(t.ref); M?.gesto('usar'); }
-    else if (t.kind === 'door') { this.g.world.toggleDoor(t.ref); M?.gesto('usar'); }
+    else if (t.kind === 'door') { if (!this.g.sobrev?.trancas?.usarPorta(t.ref)) this.g.world.toggleDoor(t.ref); M?.gesto('usar'); } // sobrevivencia-d: trancada → gazua/arrombar
     else if (t.kind === 'pano') { this.g.world.interiores.mob.alternar(t.ref.b, t.ref.k); M?.gesto('usar'); }
+    else if (t.kind === 'sv') { t.ref.usar(); M?.gesto('usar'); }
+    else if (t.kind === 'veiculo') this.g.veiculos?.usar(t);
     this.t = 0; this.cur = null; this.lostT = 0; // reavalia no próximo quadro (porta muda de "Abrir" para "Fechar")
     return true;
   }
@@ -87,17 +95,20 @@ export class Interact {
       return { k: `i${it.key}|${it.qty}|${room}`, act: `Pegar ${nm}`, full: room === 0,
         html: pill(`Pegar ${nm}`, `${it.qty > 1 ? `×${it.qty} ` : ''}${extra}`, itemIcon(it.id)) };
     }
+    if (t.kind === 'veiculo') return this.g.veiculos.rotulo(t);
     if (t.kind === 'chest') { const C = t.ref.container, nm = t.ref.kind === 'teste' ? 'baú de teste' : 'baú';
       return { k: `c${t.ref.id}|${C.used()}`, act: `Abrir ${nm}`, html: pill(`Abrir ${nm}`, `${C.used()}/${C.size}`) }; }
+    if (t.kind === 'sv') { const L = t.ref.rotulo(); return { k: 's' + L.k, act: L.verbo, html: pill(L.verbo, L.sub || '') }; }
     if (t.kind === 'pano') { const ab = this.g.world.interiores.mob.aberta(t.ref.b, t.ref.k), nm = t.ref.tipo === 'persiana' ? 'persiana' : 'cortina';
       const v = `${ab ? 'Fechar' : 'Abrir'} ${nm}`; return { k: `p${t.ref.b}:${t.ref.k}|${ab}`, act: v, html: pill(v, '') }; }
+    const tl = this.g.sobrev?.trancas?.rotuloPorta(t.ref); if (tl) return { k: tl.k, act: tl.verbo + ' porta', html: pill(tl.verbo, tl.sub) }; // sobrevivencia-d
     const open = t.ref.target > 0, v = open ? 'Fechar' : 'Abrir';
     return { k: `d${t.ref.inst}|${open}`, act: `${v} porta`, html: pill(v, 'porta') };
   }
   hide() { this.card.hidden = true; this.cur = null; this.lostT = 0; this.key = ''; }
   update(dt) {
     const G = this.g;
-    if (G.invUI.open || G.diag?.modal || G.hud?.menuOpen || G.player.dead || G.build?.active) { this.hide(); return; }
+    if (G.invUI.open || G.diag?.modal || G.hud?.menuOpen || G.player.dead || G.build?.active || G.sobrev?.ocupado || G.player.dirigindo || G.veiculos?.reparo) { this.hide(); return; } // sobrevivencia-v1 (ação em curso) · veiculos-v1: dirigindo/consertando, sem pílula
     this.t -= dt; this.lostT -= dt;
     if (this.t <= 0) {
       this.t = 0.08;

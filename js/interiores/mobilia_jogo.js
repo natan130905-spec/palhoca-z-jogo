@@ -296,7 +296,8 @@ export class Mobilia {
       W.fx.burst(_p, 10, corMedia(pc).getHex(), 3, 0.25);
       const sx = Math.max(0.05, c.x1 - c.x0), sy = Math.max(0.05, c.y1 - c.y0), sz = Math.max(0.05, c.z1 - c.z0);
       if (t.tipo === 'persiana' || t.tipo === 'cortina') W._quebraPano?.(t.tipo, _p.x, c.y1 + t.y, _p.z, _q.clone(), sx, sy, corMedia(pc).clone(), dir || null, force || 0); // parte 3: lâminas caem / pano rasga e cai
-      else if (sx * sy * sz > 0.004) W._shatter(_p.x, _p.y, _p.z, _q.clone(), sx, sy, sz, corMedia(pc).clone(), false, dir || null, force || 0, materialMobilia(pc, t.tipo)); // parte 3: destroço no material da peça
+      else if (sx * sy * sz > 0.004) { if (W._quebraMovel) W._quebraMovel({ x: _p.x, y: _p.y, z: _p.z, q: _q.clone(), sx, sy, sz, pc, t, mat: materialMobilia(pc, t.tipo), dir: dir || null, force: force || 0 }); // destroco-v1: pedaços na forma/cor do móvel, sem parede invisível
+        else W._shatter(_p.x, _p.y, _p.z, _q.clone(), sx, sy, sz, corMedia(pc).clone(), false, dir || null, force || 0, materialMobilia(pc, t.tipo)); }
       W._wakeNear?.(_p.x, _p.y, _p.z, Math.max(sx, sz) + 1); }
     // o que estava em cima cai junto
     for (const o of M.itens) if (o.pai === k) this.quebrar(bid, o.k, dir, force, false);

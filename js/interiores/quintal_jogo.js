@@ -134,7 +134,8 @@ export class Quintais {
       if (pc.quebra === 'louca') W.audio.glass?.(_p); else W.audio.crumble?.(_p, t.tipo === 'muro_divisa' ? 0.8 : 0.5);
       W.fx.burst(_p, t.tipo === 'muro_divisa' ? 12 : 9, corMedia(pc).getHex(), 3, 0.25);
       const sx = Math.max(0.05, c.x1 - c.x0), sy = Math.max(0.05, c.y1 - c.y0), sz = Math.max(0.05, c.z1 - c.z0);
-      if (sx * sy * sz > 0.004) W._shatter(_p.x, _p.y, _p.z, _q.clone(), sx, sy, sz, corMedia(pc).clone(), t.tipo === 'muro_divisa', dir || null, force || 0, t.tipo === 'muro_divisa' ? 'alvenaria' : materialMobilia(pc, t.tipo));
+      if (sx * sy * sz > 0.004 && t.tipo !== 'muro_divisa' && W._quebraMovel) W._quebraMovel({ x: _p.x, y: _p.y, z: _p.z, q: _q.clone(), sx, sy, sz, pc, t, mat: materialMobilia(pc, t.tipo), dir: dir || null, force: force || 0 }); // destroco-v1
+      else if (sx * sy * sz > 0.004) W._shatter(_p.x, _p.y, _p.z, _q.clone(), sx, sy, sz, corMedia(pc).clone(), t.tipo === 'muro_divisa', dir || null, force || 0, t.tipo === 'muro_divisa' ? 'alvenaria' : materialMobilia(pc, t.tipo));
       W._wakeNear?.(_p.x, _p.y, _p.z, Math.max(sx, sz) + 1); }
     this.dirty = true;
   }

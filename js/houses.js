@@ -550,6 +550,24 @@ function pip(x, z, poly) {
 const qY = (a) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), a);
 const _xa = new THREE.Vector3(1, 0, 0);
 const WALL_T = 0.22;
+// destroco-v1: parte do painel da parede interna (linha s = sm, de ta a tb no eixo t) que cai no vão de uma porta externa (largura do
+// vão + espessura da parede interna) ou até 1 m para dentro dela. Devolve o pedaço que sobra { tm, len } (o maior) ou null se não toca.
+function corteNaPorta(portas, sm, ux, uz, vx, vz, ta, tb) {
+  let b0 = Infinity, b1 = -Infinity;
+  for (const d of portas) {
+    if (d.f !== 0 || d.inner) continue;
+    const cr = Math.cos(d.ry), sr = Math.sin(d.ry), hw = 0.2 * d.sx + 0.07 + 0.03; // meia largura do furo + meia espessura + folga
+    for (let t = ta; t <= tb + 1e-6; t += 0.05) {
+      const x = sm * ux + t * vx - d.x, z = sm * uz + t * vz - d.z, a = x * cr - z * sr, n = x * sr + z * cr; // n > 0 = para dentro
+      if (Math.abs(a) <= hw && n >= -d.sz / 2 - 0.05 && n <= d.sz / 2 + 1.0) { b0 = Math.min(b0, t); b1 = Math.max(b1, t); }
+    }
+  }
+  if (b0 > b1) return null;
+  b0 -= 0.05; b1 += 0.05; // passo da amostra
+  const A = [ta, Math.max(ta, b0)], B = [Math.min(tb, b1), tb], keep = A[1] - A[0] >= B[1] - B[0] ? A : B;
+  const len = Math.max(0.05, keep[1] - keep[0]);
+  return { tm: keep === A ? keep[0] + len / 2 : keep[1] - len / 2, len };
+}
 
 // W = world (para criar blocos e consultar ruas). Retorna nada: cria blocos via W._chunk
 export function genBuilding(W, B, b, rnd) {
@@ -698,6 +716,17 @@ export function genBuilding(W, B, b, rnd) {
       const t = t0 + WALL_T + (i + 0.5) * sl;
       for (let f = 0; f < F; f++) {
         if (f === 0 && i === gap) continue;
+        // destroco-v1 (bug "parede no meio da porta"): no térreo, o trecho desta parede que cai no vão de uma PORTA EXTERNA ou na faixa
+        // de 1 m logo atrás dela é cortado fora (o painel fica mais curto, do lado que sobra mais). Sem sorteio novo e sem peça a
+        // menos: a cidade, os ids das peças e o resto da casa continuam iguais; só o tamanho/posição deste painel muda.
+        const corte = f === 0 ? corteNaPorta(b.doors, sm, ux, uz, vx, vz, t - sl / 2, t + sl / 2) : null;
+        if (corte) {
+          const ch = W._chunk(b, 0, sm * ux + corte.tm * vx, h / 2, sm * uz + corte.tm * vz, corte.len, h, 0.14, q, white, 45);
+          ch.t = 'plain'; ch.f = f; ch.s = i; ch.inner = true; ch.ry = ry + Math.PI / 2; ch.cortePorta = true; // porta cortada vira painel liso (o vão é o corte)
+          // as MESAS (furniture.js) continuam vendo o painel inteiro de antes: mesas e loot não mudam (a parede só ficou menor)
+          ch.mesa = { t: i === (gap + 1) % ns ? 'door' : 'plain', x: sm * ux + t * vx, y: h / 2, z: sm * uz + t * vz, sx: sl, sy: h, sz: 0.14 };
+          ids[i * F + f] = ch.id; continue;
+        }
         const ch = W._chunk(b, 0, sm * ux + t * vx, f * h + h / 2 + (f ? 0.1 : 0), sm * uz + t * vz, sl, h - (f ? 0.2 : 0), 0.14, q, white, 45);
         // Etapa 5 (A1): o painel ao lado do vão é porta (vão com batente) em todos os andares — antes só no térreo, e os andares
         // de cima ficavam com metade trancada. Sem sorteio a mais (a cidade não muda); mesas só olham o térreo (não mudam).

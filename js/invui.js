@@ -2,7 +2,14 @@
 // HUD v2 (2026-12-07): mochila em GRADE 8×5 (itens com tamanho, girar), baú 10×6, atalhos 1–6 que apontam para itens,
 // abas Inventário | Fabricação | Habilidades. Save no mesmo registro (pz_inv_v1) com v: 2; saves v: 1 são arrumados sozinhos.
 // A lógica de itens fica em inventory.js (contêiner genérico); aqui só a ligação com o jogo.
+import { DESC_VEIC } from './veiculos_dados.js';
 import { ITEMS, CATS, STARTING_KIT, CHEST_RECIPE, MAX_BUILT_CHESTS } from './items.js';
+import { ARMAS as ARMAS_D } from './armas_dados.js';
+// maos-v26: modo de teste das armas (PRIVADO, como ?revisao=1): endereço com ?armas=1 → o jogador recebe as 10 armas carregadas e munição
+// (o que não cabe na mochila fica no baú "Arsenal" ao lado). Sem ?armas=1 nada disso existe; o loot do jogo não muda.
+export const ARMAS_TESTE = (() => { try { return new URLSearchParams(location.search).get('armas') === '1'; } catch (e) { return false; } })();
+const ARMAS_10 = ['pistola', 'pistola_compacta', 'revolver_38', 'pistola_45', 'submetralhadora', 'escopeta_bomba', 'escopeta_dupla', 'carabina', 'fuzil_ferrolho', 'fuzil_precisao'];
+const MUNICAO_TESTE = [['municao_9mm', 120], ['municao_38', 50], ['municao_45', 40], ['municao_556', 120], ['municao_762', 80], ['cartucho_12', 50], ['cartucho_12_balote', 25]];
 import { ItemContainer, transfer, transferTo, dimsOf } from './inventory.js';
 import { ChestRegistry } from './chests.js';
 import { WorldItems } from './pickups.js';
@@ -13,6 +20,10 @@ import { icon, itemIcon, itemSvg, itemArt } from './icons.js';
 import { armaDoItem, encaixar, tirar, statusDoItem, nomeTipo, proximoTipo, TIPOS_DO_CALIBRE, itemMunicao } from './armas_estado.js';
 import { ACESSORIOS, NOMES_SLOT, armasCompativeis } from './acessorios.js';
 import { ARMAS } from './armas_dados.js';
+import { DESC_SV } from './sobrevivencia/itens_sv.js';
+import { FATOR_TIRO } from './zumbi_sentidos.js'; // zumbis-v1: raio de audição do tiro
+import { DESC_MIN } from './mineracao/itens_min.js'; // mineracao-v1
+import { htmlHabilidades, ROUPAS_PANO } from './parkour/aba_hab.js'; // parkour-v1: aba HABILIDADES, rasgar roupa
 
 const KEY = 'pz_inv_v1';
 const $ = (id) => document.getElementById(id);
@@ -55,7 +66,7 @@ export class InventoryUI {
   // ------------------------------------------------ salvar / carregar (um único registro: inventário + chão)
   save() {
     if (this.loading || this.txn || this.g.player?.dead) return;
-    try { localStorage.setItem(KEY, JSON.stringify({ v: 2, inv: this.inv.toJSON(), atalhos: this.atalhos, world: this.world.toJSON(), chests: this.chests.toJSON(), loot: this.tableLoot.toJSON(), map: this.g.world.map.versao || null, mesas: MESAS_VERSAO, testSpawned: true })); } catch (e) {}
+    try { localStorage.setItem(KEY, JSON.stringify({ v: 2, inv: this.inv.toJSON(), atalhos: this.atalhos, world: this.world.toJSON(), chests: this.chests.toJSON(), loot: this.tableLoot.toJSON(), sv: this.g.sobrev ? this.g.sobrev.toJSON() : undefined, veiculos: this.g.veiculos?.toJSON?.() || null, map: this.g.world.map.versao || null, mesas: MESAS_VERSAO, testSpawned: true })); } catch (e) {}
   }
   _tx(fn) { this.txn++; try { return fn(); } finally { this.txn--; this.save(); } } // salva só no fim da operação
   static clearSaved() { try { localStorage.removeItem(KEY); } catch (e) {} }
@@ -86,6 +97,9 @@ export class InventoryUI {
       this._loadAtalhos(s); this._dropOverflow(); }
     else { this.chestReport = this.chests.load([], { testMode: this.testMode }); this.inv.clear(); for (const [id, q] of STARTING_KIT) this.inv.add(id, q, id === 'pistola' ? { a: { n: 15 } } : undefined); /* armas-v2: a pistola começa carregada */ this.world.load([]); this.tableLoot.load(null); this._spawnTestItems();
       this.atalhos = this.inv.slots.filter(Boolean).slice(0, 6).map(e => this._ref(e)); while (this.atalhos.length < 6) this.atalhos.push(null); this.gridReport = null; }
+    this.g.sobrev?.load(s ? s.sv : null); // sobrevivencia-v1: móveis revistados, enjoo, base
+    if (ARMAS_TESTE) this._arsenal();
+    try { this.g.veiculos?.load(s ? s.veiculos : null); } catch (e) { console.warn('veiculos.load', e); } // veiculos-v1: carros usáveis (posição, estado, porta-malas) no mesmo registro
     this.loading = false; this.save(); this.render(); this._ensureWeapon(); this.g.hudWeapon();
     return !!s;
   }
@@ -121,6 +135,20 @@ export class InventoryUI {
     const W = this.g.world; if (!Number.isFinite(x) || !Number.isFinite(z) || !W.insideBuilding(x, z, 0.3)) return null;
     for (let r = 0.5; r <= 90; r += r < 25 ? 0.5 : 2) { const n = Math.max(8, Math.round(r * 6)); for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2, px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r; if (!W.insideBuilding(px, pz, 0.6)) return [+px.toFixed(3), +pz.toFixed(3)]; } }
     return false;
+  }
+  // ?armas=1: cada uma das 10 armas (carregada) que o jogador ainda não tem vai para a mochila; o que não couber, e uma pilha de cada
+  // munição, vai para o baú "Arsenal" ao lado do jogador (recriado e reabastecido a cada carga com ?armas=1; sem ?armas=1 ele não existe)
+  _arsenal() {
+    const G = this.g, P = G.player, [sx, sz] = G.world.map.spawn, px = P && P.pos ? P.pos.x : sx, pz = P && P.pos ? P.pos.z : sz;
+    let y = 0; try { const R = G.player.R, h = G.rw.castRay(new R.Ray({ x: px + 1.6, y: (P && P.pos ? P.pos.y : 0) + 2, z: pz + 0.4 }, { x: 0, y: -1, z: 0 }), 8, true, undefined, undefined, P && P.col); if (h) y = (P && P.pos ? P.pos.y : 0) + 2 - (h.timeOfImpact ?? h.toi); } catch (e) {}
+    const bau = this.chests.create({ id: 'bau-armas', kind: 'armas', x: px + 1.6, z: pz + 0.4, y, ry: 0, size: 60 });
+    if (bau) bau.container.clear();
+    const tem = (id) => this.inv.count(id) > 0; const rep = { mochila: [], bau: [], municao: 0 };
+    for (const id of ARMAS_10) { if (tem(id)) continue; const A = ARMAS_D[armaDoItem(id)], extra = { a: { n: A ? A.capacidade : 0 } };
+      if (this.inv.add(id, 1, extra) > 0) rep.mochila.push(id); else if (bau && bau.container.add(id, 1, extra) > 0) rep.bau.push(id); }
+    for (const [id, q] of MUNICAO_TESTE) { if (!ITEMS[id]) continue; const n = bau ? bau.container.add(id, q) : this.inv.add(id, q); rep.municao += n; }
+    this.arsenal = rep;
+    setTimeout(() => G.toast?.(`Modo armas: ${rep.mochila.length} na mochila, ${rep.bau.length} + munição no baú ao lado`, 4), 1200);
   }
   // itens de teste perto do ponto inicial: alguns sobre uma mesa, outros no chão
   _spawnTestItems() {
@@ -210,16 +238,17 @@ export class InventoryUI {
     const d = ITEMS[s.id], P = this.g.player;
     if (d.celular) { this.g.celular?.alternar(); return; } // mapa-v1: abre/fecha o celular
     if (d.weapon !== undefined) { this._equipar(s); return; }
+    if (d.escadaMao) { this.g.pk?.esc.colocar(); return; } // parkour-v1: encosta na parede mirada
     if (d.use) {
       if (d.use.food && P.food >= 100) { this.g.toast('Você está sem fome.', 1.4); return; }
-      if (d.use.hp && P.hp >= 100) { this.g.toast('Sua vida já está cheia.', 1.4); return; }
+      if (d.use.hp && P.hp >= 100 && !(d.use.enjoo && this.g.sobrev?.enjoado) && !this.g.pk?.ferido) { this.g.toast('Sua vida já está cheia.', 1.4); return; } // parkour-v1: mão cortada aceita curativo
       this.inv.removeAt(i, 1);
       if (d.use.food) P.food = Math.min(100, P.food + d.use.food);
       if (d.use.hp) P.hp = Math.min(100, P.hp + d.use.hp);
       P.maos?.usarItem(s.id); // V3: comer/beber/curativo (só apresentação)
-      this.g.hud.feed(`Usou ${d.name}`); return;
+      this.g.hud.feed(`Usou ${d.name}`); this.g.sobrev?.comeu(s.id); return; // sobrevivencia-v1: risco de vômito / remédio
     }
-    this.g.toast(d.id === 'dinamite' ? 'Dinamite: use o botão de bomba (G no PC)' : d.tool ? 'Martelo: abra o inventário e toque em Construir baú' : `${d.name}: sem uso direto`, 1.8);
+    this.g.toast(d.id === 'dinamite' ? 'Dinamite: use o botão de bomba (G no PC)' : d.pano ? 'Pano: mire na janela quebrada e USAR para limpar os cacos' : d.tool ? 'Martelo: abra o inventário e toque em Construir baú' : `${d.name}: sem uso direto`, 1.8);
   }
   _weaponsIn(cont) { let w = 0; for (const o of cont.slots) if (o && ITEMS[o.id].weapon !== undefined) w++; return w; }
   // transfere entre inventário e baú: n = 1, 'half' ou 'all'; o que não couber volta (transfer)
@@ -231,9 +260,9 @@ export class InventoryUI {
     const d = ITEMS[s.id];
     if (src === this.inv && d.weapon !== undefined && this._weaponsIn(this.inv) <= 1) { this._msg('Você precisa ficar com pelo menos uma arma.'); return 0; }
     const qty = n === 'all' ? s.qty : n === 'half' ? Math.max(1, Math.floor(s.qty / 2)) : 1;
-    if (dst.room(s.id) <= 0) { this._msg(dst === this.inv ? 'Sem espaço na mochila.' : 'Sem espaço no baú.', true); return 0; }
+    if (dst.room(s.id) <= 0) { this._msg(dst === this.inv ? 'Sem espaço na mochila.' : (this.chest?.veiculo ? `Sem espaço no ${this.chest.dest || 'porta-malas'}.` : 'Sem espaço no baú.'), true); return 0; }
     const moved = this._tx(() => transfer(src, this.sel, dst, qty));
-    this._msg(moved < qty ? `Só couberam ${moved}.` : `${moved} × ${d.name} → ${dst === this.inv ? 'inventário' : 'baú'}.`);
+    this._msg(moved < qty ? `Só couberam ${moved}.` : `${moved} × ${d.name} → ${dst === this.inv ? 'inventário' : this.chest?.veiculo ? (this.chest.dest || 'porta-malas') : 'baú'}.`);
     if (!src.slots[this.sel]) { this.sel = -1; this.hold = false; }
     this.render();
     return moved;
@@ -260,14 +289,16 @@ export class InventoryUI {
     if (d.celular) { this.toggle(false); this.g.celular?.abrir(); return; } // mapa-v1: fecha o inventário e abre o celular
     if (d.weapon !== undefined) { this._equipar(s); this._msg(`${d.name}: equipada.`); this.render(); return; }
     if (d.cat === 'acessorio') { this.encaixarSel(); return; }
+    if (d.escadaMao) { this.toggle(false); if (!this.g.pk?.esc.colocar()) this.g.toast('Escada: mire numa parede de casa e use pela barra rápida', 2.4); return; } // parkour-v1
+    if (d.pano) { this._msg('Pano: mire na janela quebrada e USAR para limpar os cacos.'); return; }
     if (!d.use) { this._msg('Este item ainda não tem uso.'); return; }
     if (d.use.food && P.food >= 100) { this._msg('Você está sem fome.'); return; }
-    if (d.use.hp && P.hp >= 100) { this._msg('Sua vida já está cheia.'); return; }
+    if (d.use.hp && P.hp >= 100 && !(d.use.enjoo && this.g.sobrev?.enjoado) && !this.g.pk?.ferido) { this._msg('Sua vida já está cheia.'); return; }
     this.inv.removeAt(this.sel, 1);
     if (d.use.food) P.food = Math.min(100, P.food + d.use.food);
     if (d.use.hp) P.hp = Math.min(100, P.hp + d.use.hp);
     P.maos?.usarItem(d.id || s.id);
-    this._msg(`Usou ${d.name}.`);
+    this._msg(`Usou ${d.name}.`); this.g.sobrev?.comeu(s.id); // sobrevivencia-v1: risco de vômito / remédio
   }
 
   // ------------------------------------------------ armas-v2: encaixar / tirar acessório, tipo de munição (na ficha)
@@ -304,7 +335,7 @@ export class InventoryUI {
     if (el.dataset.k === key && !el.hidden) return; el.dataset.k = key; el.hidden = false;
     const linhas = A.slots.map(sl => { const ac = a.cfg[sl]; return `<div class="slt"><span>${NOMES_SLOT[sl]}</span>${ac ? `<b>${ACESSORIOS[ac].nome}</b><button type="button" data-tirar="${sl}">Tirar</button>` : '<em>vazio</em>'}</div>`; }).join('');
     el.innerHTML = `<div class="ast">Carregada <b>${a.n}/${st.capacidade}</b> · ${nomeTipo(s.id, a.t)} · reserva ${res}</div>`
-      + `<div class="ast">Dano ${Math.round(st.dano)}${st.projeteis > 1 ? '×' + st.projeteis : ''} · alcance ${Math.round(st.alcance)} m · barulho ${Math.round(st.barulho)} m${st.zoom > 1.3 ? ' · zoom ' + st.zoom + 'x' : ''}</div>`
+      + `<div class="ast">Dano ${Math.round(st.dano)}${st.projeteis > 1 ? '×' + st.projeteis : ''} · alcance ${Math.round(st.alcance)} m · barulho ${Math.round(st.barulho * FATOR_TIRO)} m${st.zoom > 1.3 ? ' · zoom ' + st.zoom + 'x' : ''}</div>`
       + (tipos.length > 1 ? `<button type="button" class="tipo" data-tipo="1">Próx. recarga: ${nomeTipo(s.id, a.m)}</button>` : '')
       + (linhas ? `<div class="slts">${linhas}</div>` : '<div class="ast">Sem encaixes de acessório.</div>');
   }
@@ -313,7 +344,7 @@ export class InventoryUI {
   toggle(force) {
     const want = force ?? !this.open; if (want === this.open) return;
     this.open = want; $('invPanel').hidden = !want; document.body.classList.toggle('invopen', want); // controles de jogo somem
-    if (!want) this.chest = null;
+    if (!want) { if (this.chest && this.chest.veiculo) this.g.veiculos?.fechouTela(); this.chest = null; }
     $('invPanel').classList.toggle('chest', !!this.chest); $('chestWrap').hidden = !this.chest; $('xferRow').hidden = !this.chest; this._lastTap = null;
     this.hold = false; this.pickHot = false; this._drag = null;
     if (want) { if (this.chest) this.tab = 'inv'; this.sel = -1; this.selC = 'inv'; this.moving = -1; this._block(); try { document.exitPointerLock?.(); } catch (e) {} this.setTab(this.tab); }
@@ -374,7 +405,17 @@ export class InventoryUI {
   }
   // receitas da aba Fabricação (por enquanto só o baú; a estrutura aceita outras). fazer() = mesma ação de antes
   get receitas() { return [{ id: 'bau', nome: 'Baú de madeira', desc: 'Guarda até 10×6 células de itens. Fica onde você construir.', icone: 'chest',
-    tool: CHEST_RECIPE.tool, consume: CHEST_RECIPE.consume, falta: () => this.g.build?.missing(), fazer: () => { this.toggle(false); this.g.build.start(); } }]; }
+    tool: CHEST_RECIPE.tool, consume: CHEST_RECIPE.consume, falta: () => this.g.build?.missing(), fazer: () => { this.toggle(false); this.g.build.start(); } },
+    // sobrevivencia-v1: menu de construção da base (categorias e receitas ficam em sobrevivencia/base_dados.js)
+    { id: 'base', nome: 'Construção da base', desc: 'Paredes, piso, telhado, escada, porta, estacas, barricadas, fogueira, gerador… (tecla B no PC).', icone: 'build',
+    tool: null, consume: [], falta: () => null, fazer: () => { this.g.sobrev?.base.abrirMenu(); } },
+    // parkour-v1: rasgar uma roupa em panos (limpar cacos de janela) e escada de mão (encostar em casas/prédios)
+    ...(this.g.pk ? [(() => { const roupa = ROUPAS_PANO.find(id => this.inv.count(id) > 0) || ROUPAS_PANO[0];
+      return { id: 'rasgar', nome: 'Rasgar roupa', desc: 'Vira 2 a 4 panos. Pano limpa os cacos de vidro da janela antes de pular (senão corta a mão).', icone: 'box',
+        tool: null, consume: [[roupa, 1]], falta: () => this.inv.count(roupa) > 0 ? null : ['uma roupa (camiseta, moletom, calça, jaqueta ou luvas)'], fazer: () => { this.toggle(false); this.g.pk.rasgar(roupa); } }; })(),
+      { id: 'escada_mao', nome: 'Escada de mão', desc: 'Encoste numa parede de casa ou prédio (até 8 m) e suba no telhado. Zumbi não sobe. Dá para recolher.', icone: 'build',
+        tool: 'martelo', consume: [['tabua', 4], ['pregos', 8]], falta: () => { const f = []; if (!this.inv.count('martelo')) f.push('Martelo'); for (const [id, q] of [['tabua', 4], ['pregos', 8]]) if (this.inv.count(id) < q) f.push(`${ITEMS[id].name} (${this.inv.count(id)}/${q})`); return f.length ? f : null; },
+        fazer: () => { this.toggle(false); this.g.pk.fabricarEscada(); } }] : [])]; }
   _renderFab() {
     const list = $('fabList'); if (!list) return; const inv = this.inv;
     const key = this.receitas.map(r => [r.tool, ...r.consume.map(c => c[0])].map(id => inv.count(id)).join(':')).join('|') + '|' + (this.g.build?.missing() || []).join();
@@ -386,8 +427,10 @@ export class InventoryUI {
     for (const el of list.querySelectorAll('[data-ic]')) el.innerHTML = icon(el.dataset.ic);
     for (const b of list.querySelectorAll('button[data-r]')) { const r = this.receitas.find(x => x.id === b.dataset.r), miss = r.falta();
       b.classList.toggle('off', !!miss); b.title = miss ? 'Faltam: ' + miss.join(', ') : 'Fabricar';
-      b.addEventListener('click', () => { const m = r.falta(); if (m) { this._msg('Para construir um baú faltam: ' + m.join(', ') + '.', true); return; } r.fazer(); }); }
+      b.addEventListener('click', () => { const m = r.falta(); if (m) { this._msg((r.id === 'bau' ? 'Para construir um baú' : 'Para ' + r.nome.toLowerCase()) + ' faltam: ' + m.join(', ') + '.', true); return; } r.fazer(); }); }
   }
+  // parkour-v1: aba HABILIDADES (níveis, barra, o que cada nível dá, movimentos travados/liberados)
+  _renderHab() { const el = $('habList'), pk = this.g.pk; if (!el || !pk) return; const h = htmlHabilidades(pk); if (h !== this._habHtml) { this._habHtml = h; el.innerHTML = h; } }
   setTab(t) {
     if (this.chest && t !== 'inv') { this._msg('Feche o baú para usar esta aba.'); t = 'inv'; }
     this.tab = t; this.hold = false; this.pickHot = false;
@@ -495,6 +538,7 @@ export class InventoryUI {
         el.style.cssText = `--x:${x + 1};--y:${y + 1};--w:${Math.min(w, C2.cols - x)};--h:${Math.min(h, C2.rows - y)};${box(w, h)}`; el.innerHTML = `<div class="art">${itemSvg(pv.id)}</div>`; frag.appendChild(el); } }
     gridEl.appendChild(frag);
     for (const b of gridEl.children) if (b.classList.contains('slot')) { const i = +b.dataset.i, a = occ[i], e = a >= 0 && C.slots[a];
+      if (cont === 'chest') b.style.display = i >= C.size ? 'none' : ''; // veiculos-v1: porta-malas (10×3) usa só parte da grade 10×6
       b.setAttribute('aria-label', e ? `${ITEMS[e.id].name}${e.qty > 1 ? ', ' + e.qty : ''}` : `Célula ${i + 1} vazia`); }
   }
   render() {
@@ -502,10 +546,11 @@ export class InventoryUI {
     const P = this.g.player, pane = $('invPanel');
     pane.classList.toggle('hold', this.hold); pane.classList.toggle('pickhot', this.pickHot && this.selC === 'inv' && this.sel >= 0);
     if (this.tab === 'fab') this._renderFab();
+    if (this.tab === 'hab') this._renderHab();
     const curC = this.selC === 'chest' && !this.chest ? null : this._cont(this.selC); if (this.sel >= 0 && !(curC && curC.slots[this.sel])) { this.sel = -1; this.hold = false; }
     $('invCount').textContent = `${this.inv.usedCells()}/${this.inv.size}`; $('invUsed').textContent = `${this.inv.usedCells()}/${this.inv.size}`;
     this._paintGrid(grid, this.inv, 'inv', P);
-    if (this.chest) { const C = this.chest.container; $('chestLbl').textContent = this.chest.kind === 'teste' ? 'Baú de teste' : 'Baú'; $('chestUsed').textContent = `${C.usedCells()}/${C.size}`; this._paintGrid($('chestGrid'), C, 'chest', P); }
+    if (this.chest) { const C = this.chest.container; $('chestLbl').textContent = this.chest.nome || (this.chest.kind === 'teste' ? 'Baú de teste' : 'Baú'); for (const b of $('chestGrid').children) if (b.classList.contains('slot')) b.hidden = +b.dataset.i >= C.size; /* sobrevivencia-v1: móvel com grade menor */ $('chestUsed').textContent = `${C.usedCells()}/${C.size}`; this._paintGrid($('chestGrid'), C, 'chest', P); }
     // atalhos 1–6
     [...$('hotGrid').children].forEach((b, i) => { const e = this.hotEntry(i), a = this.atalhos[i], d = e ? ITEMS[e.id] : a && a.id ? ITEMS[a.id] : null;
       const q = e ? (d.stack > 1 ? this.inv.count(e.id) : 1) : 0;
@@ -519,7 +564,7 @@ export class InventoryUI {
       $('invCat').innerHTML = `<i style="background:${CATS[d.cat].color}"></i>${CATS[d.cat].name} · ${dimsOf(s.id, 0, s.a)[0]}×${dimsOf(s.id, 0, s.a)[1]} células`; }
     else { $('invPic').className = 'fpic'; $('invPic').innerHTML = ''; $('invCat').textContent = ''; }
     $('invName').textContent = d ? d.name + (s.qty > 1 ? ` ×${s.qty}` : '') : 'Toque num item';
-    $('invDesc').textContent = d ? (DESC[s.id] || descArma(s.id) || '') : 'Toque: ver o item. Segure: mover, girar, usar ou descartar.';
+    $('invDesc').textContent = d ? (DESC[s.id] || descArma(s.id) || DESC_SV[s.id] || DESC_MIN[s.id] || '') : 'Toque: ver o item. Segure: mover, girar, usar ou descartar.';
     this._renderArma(s, d, curC);
     $('invMeta').textContent = d ? `${s.qty}${d.stack > 1 ? ' / ' + d.stack + ' por pilha' : ' (individual)'}${d.use ? ' · ' + (d.use.food ? `fome +${d.use.food}` : `vida +${d.use.hp}`) : ''}` : '';
     const dur = $('invDur'); dur.hidden = !(d && (d.weapon !== undefined || d.tool)); if (!dur.hidden) dur.innerHTML = 'Durabilidade<b><i style="width:100%"></i></b>';
@@ -532,7 +577,7 @@ export class InventoryUI {
     $('invDropAll').classList.toggle('half', !$('invDrop1').hidden); $('invDropAll').textContent = $('invDrop1').hidden ? 'Descartar' : 'Desc. tudo';
     for (const id of ['invUse', 'invDrop1', 'invDropAll', 'aRot', 'aHot']) $(id).disabled = !d;
     $('aHot').classList.toggle('pri', this.pickHot);
-    if (this.chest) { $('xferRow').hidden = !d; $('xferLbl').textContent = inChest ? 'Levar para a mochila:' : 'Guardar no baú:'; $('xAll').innerHTML = inChest ? `${icon('arrl')}Tudo` : `Tudo${icon('arr')}`;
+    if (this.chest) { $('xferRow').hidden = !d; $('xferLbl').textContent = inChest ? 'Levar para a mochila:' : (this.chest.veiculo ? `Guardar no ${this.chest.dest || 'porta-malas'}:` : 'Guardar no baú:'); $('xAll').innerHTML = inChest ? `${icon('arrl')}Tudo` : `Tudo${icon('arr')}`;
       for (const id of ['xOne', 'xHalf', 'xAll']) $(id).disabled = !d; $('xHalf').disabled = !d || s.qty < 2; $('xOne').hidden = !!(d && d.stack === 1); $('xHalf').hidden = !!(d && d.stack === 1); }
     this.g.hud?.hotbar?.();
   }
@@ -552,7 +597,7 @@ function descArma(id) {
   return '';
 }
 // textos da ficha (próprios do Palhoça Z)
-const DESC = {
+const DESC = { ...DESC_VEIC, // veiculos-v1
   taco: 'Taco de madeira maciça. Silencioso e não precisa de munição.',
   marreta: 'Pesada e lenta, mas derruba paredes inteiras.',
   pistola: 'Pistola de serviço, a mais comum. Equilibrada. O tiro faz barulho e atrai zumbis.',

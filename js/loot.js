@@ -4,6 +4,7 @@
 import { ITEMS } from './items.js';
 import { ARMAS, CALIBRES } from './armas_dados.js';
 import { IDS_ACESSORIOS } from './acessorios.js';
+import { PECAS_SEED, PECAS_SLOT, PECAS_LOOT, pecaSorteada } from './veiculos_dados.js';
 
 export const LOOT_SEED = 0x5a17c0de;
 // Etapa 3: ferramentas num sorteio separado (semente própria), numa vaga extra: o loot aprovado na v12 não muda
@@ -18,15 +19,18 @@ export const FRUTAS = { casa: { maca: [0.16, 1, 3], banana: [0.14, 1, 4] }, come
 // armas-v2: armas de fogo, acessórios e munição num sorteio à parte (semente própria) e vagas próprias (6 = arma ou acessório,
 // 7 = munição): lootFor/frutasFor e a referência v13 não mudam. Chance por mesa; armas longas bem raras (~0,2% das mesas de casa).
 export const ARMAS_SEED = 0xa2a5f0e0, ARMAS_SLOTS = [6, 7];
+// sobrevivencia-v1 (pedido "achar armas mais fácil"): só os limiares sobem (o sorteio e a ordem dos 8 números não mudam).
+// Antes: casa 0,012 · comércio 0,006 · galpão 0,015 · público 0,004.
 export const ARMAS_LOOT = {
-  casa: { arma: 0.012, acessorio: 0.02, municao: 0.07 },
-  comercio: { arma: 0.006, acessorio: 0.025, municao: 0.06 },
-  galpao: { arma: 0.015, acessorio: 0.03, municao: 0.1 },
-  publico: { arma: 0.004, acessorio: 0.01, municao: 0.03 },
+  casa: { arma: 0.03, acessorio: 0.02, municao: 0.07 },
+  comercio: { arma: 0.015, acessorio: 0.025, municao: 0.06 },
+  galpao: { arma: 0.045, acessorio: 0.03, municao: 0.1 },
+  publico: { arma: 0.01, acessorio: 0.01, municao: 0.03 },
 };
 // peso de cada arma (curtas comuns; caça/escopeta raras; militares muito raras)
-export const PESO_ARMA = { casa: { pistola_9: 4, pistola_compacta: 3, revolver_38: 3, pistola_45: 2, escopeta_dupla: 1.2, escopeta_bomba: 0.6, fuzil_ferrolho: 0.5, submetralhadora: 0.25, carabina: 0.15, fuzil_precisao: 0.1 },
-  galpao: { revolver_38: 3, pistola_9: 2, escopeta_dupla: 2, escopeta_bomba: 1.5, fuzil_ferrolho: 1.2, pistola_compacta: 1, pistola_45: 1, submetralhadora: 0.3, carabina: 0.2, fuzil_precisao: 0.15 } };
+// sobrevivencia-v1: militares continuam raras, mas achaveis (antes casa 0,25/0,15/0,1 e galpão 0,3/0,2/0,15 → 0 em 4.489 mesas)
+export const PESO_ARMA = { casa: { pistola_9: 4, pistola_compacta: 3, revolver_38: 3, pistola_45: 2, escopeta_dupla: 1.2, escopeta_bomba: 0.6, fuzil_ferrolho: 0.5, submetralhadora: 0.6, carabina: 0.4, fuzil_precisao: 0.3 },
+  galpao: { revolver_38: 3, pistola_9: 2, escopeta_dupla: 2, escopeta_bomba: 1.5, fuzil_ferrolho: 1.2, pistola_compacta: 1, pistola_45: 1, submetralhadora: 0.7, carabina: 0.5, fuzil_precisao: 0.4 } };
 PESO_ARMA.comercio = PESO_ARMA.casa; PESO_ARMA.publico = PESO_ARMA.casa;
 const PESO_CAL = { '9mm': 5, '38': 3, '45': 2, '12': 2.5, '556': 0.8, '762': 1 }, QTD_CAL = { '9mm': [6, 15], '38': [4, 12], '45': [4, 10], '12': [3, 8], '556': [8, 20], '762': [3, 8] };
 export function armasFor(table, kind) {
@@ -51,6 +55,22 @@ export function armasFor(table, kind) {
     }
   }
   return out;
+}
+
+// veiculos-v1: peças de carro / bateria / pneu / galão / sucata / caixa de ferramentas — sorteio à parte (semente própria), vaga 8.
+// O loot antigo (vagas 0–7) não muda.
+export function pecasFor(table, kind) {
+  const env = envOf(kind), ch = PECAS_LOOT[env]; if (!ch) return [];
+  const rt = rng(hash(PECAS_SEED, table.id)), r1 = rt(), r2 = rt(), r3 = rt(), r4 = rt();
+  if (r1 >= ch) return [];
+  const [id, qty] = pecaSorteada(r1, r2, r3); if (!ITEMS[id]) return [];
+  const W = table.w / 2 - 0.05, D = table.d / 2 - 0.05, gap = 0.03, f = footprint(id), cand = CAND(W, D), o0 = Math.floor(r4 * cand.length);
+  const ocup = lootFor(table, kind).concat(frutasFor(table, kind), armasFor(table, kind));
+  for (let c = 0; c < cand.length; c++) { const [u, v] = cand[(c + o0) % cand.length];
+    if (Math.abs(u) + f.fx / 2 > W || Math.abs(v) + f.fz / 2 > D) continue;
+    if (ocup.some(o => { const g = footprint(o.id); return Math.abs(o.u - u) < (g.fx + f.fx) / 2 + gap && Math.abs(o.v - v) < (g.fz + f.fz) / 2 + gap; })) continue;
+    return [{ slot: PECAS_SLOT, id, qty, u, v, ry: f.rot }]; }
+  return [];
 }
 
 // ambiente de cada tipo de construção do OpenStreetMap
@@ -111,6 +131,19 @@ export function frutasFor(table, kind) {
   }
   return out;
 }
+// sobrevivencia-v1 — menos itens soltos (pedido "tem item demais jogado"): filtro DETERMINÍSTICO por cima do loot pronto, com semente
+// própria por (mesa, vaga). lootFor/frutasFor/armasFor e a referência v13 NÃO mudam (as vagas e o save `loot` continuam valendo); só deixa
+// de criar parte das vagas. Armas e ferramentas nunca somem; munição some menos. Medido em test/sobrevivencia/node/loot_contagem.mjs.
+export const ESCASSEZ_SEED = 0x5ca55e17;
+export const FICA = { comum: 0.56, municao: 0.85, acessorio: 0.7 };
+export function fica(table, it) {
+  const d = ITEMS[it.id]; if (!d) return false;
+  if (d.cat === 'arma' || d.cat === 'ferramenta') return true;
+  const p = d.cat === 'municao' ? FICA.municao : d.cat === 'acessorio' ? FICA.acessorio : FICA.comum;
+  return rng(hash(ESCASSEZ_SEED, table.id * 8 + it.slot))() < p;
+}
+// loot que aparece numa mesa (com o filtro): usado pelo TableLoot e pela quebra da mesa
+export function lootMesa(table, kind) { return lootFor(table, kind).concat(frutasFor(table, kind), armasFor(table, kind)).filter(it => fica(table, it)).concat(pecasFor(table, kind)); } // integracao-5: peças de carro (veiculos-v1, vaga 8) com a chance própria, fora do filtro de escassez
 const CAND = (W, D) => [[0, 0], [-W * 0.6, 0], [W * 0.6, 0], [-W * 0.55, -D * 0.5], [W * 0.55, D * 0.5], [-W * 0.55, D * 0.5], [W * 0.55, -D * 0.5], [0, -D * 0.5], [0, D * 0.5]];
 // sorteio do loot aprovado na v12 (não alterar a regra: referência do mapa v2 em test/audit/fixtures/loot_v13.json)
 function lootMain(table, env) {
@@ -144,7 +177,7 @@ export class TableLoot {
   isTaken(tid, slot) { return ((this.taken.get(tid) || 0) >> slot) & 1; }
   take(src) { const [tid, slot] = src.split(':').map(Number); this.taken.set(tid, (this.taken.get(tid) || 0) | (1 << slot)); this.live.delete(src); }
   toJSON() { const o = {}; for (const [k, v] of this.taken) if (v) o[k] = v; return o; }
-  load(o) { this.taken.clear(); this.clearLive(); if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) { const tid = +k, m = v | 0; if (Number.isFinite(tid) && m > 0) this.taken.set(tid, m & 0xff); } }
+  load(o) { this.taken.clear(); this.clearLive(); if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) { const tid = +k, m = v | 0; if (Number.isFinite(tid) && m > 0) this.taken.set(tid, m & 0x1ff); } } // veiculos-v1: vaga 8 (peças)
   clearLive() { for (const it of this.live.values()) this.items.remove(it, true); this.live.clear(); }
   // chamado com frequência; faz pouco trabalho por vez
   update(dt, px, pz) {
@@ -161,7 +194,7 @@ export class TableLoot {
       for (const t of c.tables) {
         if (Math.hypot(t.x - px, t.z - pz) > NEAR) continue;
         const kd = W.buildings[t.b].kind;
-        for (const it of lootFor(t, kd).concat(frutasFor(t, kd), armasFor(t, kd))) {
+        for (const it of lootMesa(t, kd)) {
           const k = this.key(t.id, it.slot); if (this.live.has(k) || this.isTaken(t.id, it.slot)) continue;
           const p = toWorld(t, it);
           const o = this.items.spawnFixed(it.id, it.qty, p.x, t.top, p.z, p.ry, ITEMS[it.id].stack === 1 ? `L${t.id}_${it.slot}` : undefined, k, it.a);

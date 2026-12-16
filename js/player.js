@@ -1,6 +1,7 @@
 // Jogador em primeira pessoa: controlador cinemático do Rapier, armas e dinamite.
 import { poseGolpe } from './golpe.js';
 import * as THREE from 'three';
+import { RUIDO } from './zumbi_sentidos.js'; // zumbis-v1
 
 export const WEAPONS = [
   { name: 'Taco', melee: true, range: 2.5, dmg: 36, chunk: 16, force: 3.5, cd: 0.5, stam: 6, hitAt: 0.13, rad: 0.45 },
@@ -14,6 +15,7 @@ const CONE = [[0, -0.28], [0.26, 0], [-0.26, 0], [0.22, -0.3], [-0.22, -0.3], [0
 // escala-v1: velocidades e passos em medida de gente (antes andar 3,8 m/s com passo de 1,31 m: "anda como gigante").
 // Andar 1,8 m/s a 2,4 passos/s = 0,75 m por passo; correr 6,0 m/s a 3,3 passos/s (antes 6,8 no código, 6,73 medido em regime). Joystick pela metade: metade da velocidade e passos mais curtos.
 const _qi = new THREE.Quaternion(), _ei = new THREE.Euler(); // maos-v24: _inercia
+export const AGACHADO_VEL = 0.5; // zumbis-v1: agachado anda a 0,9 m/s
 export const ANDAR = 1.8, CORRER = 6.0, PASSOS_ANDAR = 2.4, PASSOS_CORRER = 3.3;
 
 // modelos da arma na mão (as mãos de caixa saíram: os braços de maos.js seguram as armas)
@@ -57,7 +59,7 @@ export class Player {
 
   reset(x, z) {
     this.hp = 100; this.stam = 100; this.food = 100; this.ammo = 12; this.dyn = 3; this.w = 0; this.cd = 0; this.swingT = -1;
-    this.light = false; this.dead = false; this.running = false; this.vy = 0; this.bob = 0; this.hurtT = 0;
+    this.light = false; this.dead = false; this.running = false; this.agachado = false; this.agK = 0; this.vy = 0; this.bob = 0; this.hurtT = 0;
     this.tYaw = undefined; this.hvx = this.hvz = 0; this.hsS = 0; this.landT = undefined; this.mx = this.mz = 0; this.moving = false;
     this.pos.set(x, 0, z); this.body.setTranslation({ x, y: 0.85 + 0.05, z }, true); this.body.setNextKinematicTranslation({ x, y: 0.9, z });
     this._prev.set(x, 0.9, z); this._cur.set(x, 0.9, z); this.eye.set(x, 0.9, z);
@@ -83,8 +85,11 @@ export class Player {
     else { if (muda && this.maos && !semAnim) { this.maos.trocar(2); this.fogo.trocando = true; } this.game.hudWeapon(); }
   }
 
+  // historia-v1: empurrão de fora (m/s na horizontal + pulo opcional), aplicado nos passos de física
+  empurrar(vx, vz, vy = 0) { this.empX = (this.empX || 0) + vx; this.empZ = (this.empZ || 0) + vz; if (vy > 0 && this.vy < vy) { this.vy = vy; this.grounded = false; } }
   hurt(dmg, from) {
     if (this.dead) return;
+    if (this.dirigindo) dmg = this.dirigindo.absorver(dmg, from); // veiculos-v1: dentro do carro a lataria segura parte do golpe
     this.hp -= dmg; this.hurtT = 0.4; this.audio.hurt(); this.game.flashHurt();
     this.game.shake(0.12);
     if (this.hp <= 0) { this.hp = 0; this.dead = true; this.game.gameOver(); }
@@ -111,25 +116,34 @@ export class Player {
     this.flashlight.intensity = this.light ? 40 : 0;
 
     // intenção de movimento (aplicada nos passos fixos de física, em step())
-    let mx = inp.move.x, mz = inp.move.y; const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
+    let mx = inp.move.x, mz = inp.move.y; if (this.dirigindo || this.game.veiculos?.reparo) { mx = mz = 0; inp.bomb = false; } // veiculos-v1: dirigindo, as teclas/joystick vão para o carro
+    const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
     const moving = ml > 0.1;
     this.mx = mx; this.mz = mz; this.moving = moving; this.ml = Math.min(1, ml); // escala-v1: quanto o joystick está empurrado (cadência dos passos)
     // correr + atacar (pedido do responsável, cidade parte 2): quem já está correndo continua até o fôlego acabar (> 0); o golpe não
     // derruba o correr (ver late(): o custo do golpe correndo não leva o fôlego abaixo de 2)
     this.running = inp.run && moving && (this.stam > 1 || (this.running && this.stam > 0));
-    if (this.running) this.stam -= 16 * dt; else this.stam = Math.min(100, this.stam + 11 * dt);
+    if (this.running) this.stam -= 16 * dt * (this.game.pk?.folego ?? 1); else this.stam = Math.min(100, this.stam + 11 * dt);
     if (this.stam < 0) this.stam = 0;
+    // zumbis-v1: agachar (C / botão AGACHAR): mais quieto e mais devagar; correr ou pular levanta
+    if (inp.teclaC) { inp.teclaC = false; if (this.running && this.game.pk) inp.desl = true; else inp.agachar = true; } // integracao-6: tecla C (ui.js)
+    if (inp.agachar) { inp.agachar = false; this.agachado = !this.agachado && !this.dirigindo; }
+    if (this.agachado && (this.running || this.dirigindo)) this.agachado = false;
+    if (this.agachado && inp.jump) { inp.jump = false; this.agachado = false; }
+    this.agK = (this.agK || 0) + ((this.agachado ? 1 : 0) - (this.agK || 0)) * Math.min(1, dt * 9);
 
     // fome e vida
     this.food = Math.max(0, this.food - dt * 0.17);
-    if (this.food <= 0) this.hp -= dt * 0.6; else if (this.food > 55 && this.hp < 100) this.hp = Math.min(100, this.hp + dt * 0.35);
+    if (this.food <= 0) this.hp -= dt * 0.6; else if (this.food > 55 && this.hp < 100 && !this.game.pk?.sangrando) this.hp = Math.min(100, this.hp + dt * 0.35);
     if (this.hp <= 0 && !this.dead) { this.hp = 0; this.dead = true; this.game.gameOver(); }
   }
 
   // ---- passo fixo (1/60 s), chamado logo antes de cada rw.step(): move o controlador do Rapier
   step(h) {
+    if (this.dirigindo) { this.dirigindo.passoJogador(this); return; } // veiculos-v1: o corpo vai no banco do carro
+    if (this.game.pk && this.game.pk.passo(this, h)) return; // parkour-v1: salto/escalada/janela/escada de mão movem o corpo (caminho roteirizado)
     const inp = this.input, { R } = this;
-    const speed = (this.running ? CORRER : ANDAR) * (this.world.nat ? this.world.nat.fatorAndar(this.pos.x, this.pos.z) : 1), mx = this.mx || 0, mz = this.mz || 0; // vegetação: água rasa do riacho = 55%
+    const speed = (this.running ? CORRER * (this.game.pk?.velocidade ?? 1) : this.agachado ? ANDAR * AGACHADO_VEL : ANDAR) * (this.world.nat ? this.world.nat.fatorAndar(this.pos.x, this.pos.z) : 1) * (this.fatorExtra ?? 1), mx = this.mx || 0, mz = this.mz || 0; // vegetação: água rasa do riacho = 55% — historia: fatorExtra (tontura da chinelada) — parkour: Agilidade na corrida — zumbis: agachado mais lento
     const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
     // mz positivo = para frente (direção -z da câmera)
     let tvx = (mx * cy - mz * sy) * speed, tvz = (-mx * sy - mz * cy) * speed;
@@ -138,9 +152,13 @@ export class Player {
     const dvx = tvx - (this.hvx || 0), dvz = tvz - (this.hvz || 0), dl = Math.hypot(dvx, dvz);
     const acc = (Math.hypot(tvx, tvz) >= Math.hypot(this.hvx || 0, this.hvz || 0) ? 32 : 48) * h;
     if (dl <= acc) { this.hvx = tvx; this.hvz = tvz; } else { this.hvx = (this.hvx || 0) + dvx / dl * acc; this.hvz = (this.hvz || 0) + dvz / dl * acc; }
+    if (this.deslV) { this.hvx = this.deslV.x; this.hvz = this.deslV.z; } // parkour-v1: deslizando (velocidade da corrida, freando)
     this.vy -= 22 * h;
-    if (inp.jump) { inp.jump = false; if (this.grounded) { this.vy = 7; } }
+    if (inp.jump) { inp.jump = false; if (this.grounded && !this.game.pk?.pular(this)) { this.vy = 7; } } // parkour-v1: perto de obstáculo/janela/escada vira movimento
     const desired = { x: this.hvx * h, y: this.vy * h, z: this.hvz * h };
+    if (this.empX || this.empZ) { // historia-v1: empurrão (arroto do Gordão etc.), some aos poucos
+      desired.x += this.empX * h; desired.z += this.empZ * h; const k = Math.exp(-h * 2.4); this.empX *= k; this.empZ *= k;
+      if (Math.abs(this.empX) + Math.abs(this.empZ) < 0.05) this.empX = this.empZ = 0; }
     if (this.hold) { desired.x = desired.y = desired.z = 0; this.vy = 0; } // colisões do entorno ainda carregando
     this.cc.computeColliderMovement(this.col, desired, R.QueryFilterFlags.EXCLUDE_SENSORS);
     let mv = this.cc.computedMovement();
@@ -155,7 +173,7 @@ export class Player {
     if (mv.y > desired.y + 0.001 && this.vy > 0 && mv.y < desired.y * 0.5) this.vy = 0;
     const t = this.body.translation();
     const np = { x: t.x + mv.x, y: t.y + mv.y, z: t.z + mv.z };
-    if (np.y < 0.86) { np.y = 0.86; if (this.vy < 0) this.vy = -1; this.grounded = true; }
+    { const ch = 0.86 + (this.game.mina ? this.game.mina.chaoMin(np.x, np.z) : 0); if (np.y < ch) { np.y = ch; if (this.vy < 0) this.vy = -1; this.grounded = true; } } // mineracao-v1: buraco cavado deixa descer
     // escala-v1: piso desenhado sem colisão (casas 0,106 m, praça 0,16, deque 0,30 — piso.js): os pés ficam nele, não 10–16 cm abaixo.
     // Sobe no máximo 3,5 cm por passo de física (10 cm em 3 passos = 50 ms), como um degrau, sem tranco na câmera.
     { const pv = this.game.piso ? this.game.piso.y(np.x, np.z) : 0;
@@ -185,25 +203,28 @@ export class Player {
     const eye = this.eye.lerpVectors(this._prev, this._cur, Number.isFinite(alpha) ? Math.max(0, Math.min(1, alpha)) : 1);
     // câmera
     const B = this.bobMul ?? 1, moving = this.moving;
-    const hs = moving && this.grounded ? (this.running ? 1.7 : 1) : 0;
+    const hs = moving && this.grounded ? (this.running ? 1.7 : this.agachado ? 0.7 : 1) : 0;
     this.hsS = (this.hsS || 0) + (hs - (this.hsS || 0)) * Math.min(1, dt * 7); // balanço entra e sai aos poucos
     const hsS = this.hsS;
     // escala-v1: o balanço avança π por passo (sobe-desce da câmera = sin(2·bob), um por pé); cadência de andar → correr pela mistura `run`.
     // Som de passo em CADA pé, no ponto mais baixo do balanço (antes: 1 som a cada 2 passos, com o balanço a 2,9 passos/s andando).
     const runC = Math.min(1, Math.max(0, hsS - 1) / 0.7), cad = Math.min(1, hsS) * PASSOS_ANDAR * (0.6 + 0.4 * (this.ml ?? 1)) + runC * (PASSOS_CORRER - PASSOS_ANDAR);
     const pb = this.bob; this.bob += dt * cad * Math.PI;
-    if (hs && Math.floor((this.bob - 0.75 * Math.PI) / Math.PI) > Math.floor((pb - 0.75 * Math.PI) / Math.PI)) this.audio.step(this.running);
+    if (hs && Math.floor((this.bob - 0.75 * Math.PI) / Math.PI) > Math.floor((pb - 0.75 * Math.PI) / Math.PI)) { if (!this.agachado) this.audio.step(this.running); this.game.passo?.(); } // zumbis-v1: passo = barulho
     const cam = this.camera;
     this.breathT = (this.breathT || 0) + dt * (1.4 + (1 - this.stam / 100) * 2.2);
     const tired = 1 - this.stam / 100, br = Math.sin(this.breathT), bB = 0.4 + 0.6 * B;
     const run = Math.min(1, Math.max(0, hsS - 1) / 0.7); // 0 andando → 1 correndo (contínuo)
     this.roll = (this.roll || 0) + ((-(this.mx || 0) * 0.012 * (moving ? 1 : 0) + Math.sin(this.bob) * 0.006 * hsS) * B - (this.roll || 0)) * Math.min(1, dt * 6);
-    if (!this.grounded) this.air = (this.air || 0) + dt; else { if ((this.air || 0) > 0.35) this.landT = 0; this.air = 0; }
+    if (!this.grounded) this.air = (this.air || 0) + dt; else { if ((this.air || 0) > 0.35) { this.landT = 0; this.game.passo?.('pouso'); } this.air = 0; }
     if (this.landT !== undefined) { this.landT += dt; if (this.landT > 0.3) this.landT = undefined; }
     const land = this.landT !== undefined ? Math.sin(Math.PI * this.landT / 0.3) * 0.06 * bB : 0; // afunda e volta, sem tranco
     const bobY = Math.sin(this.bob * 2) * (0.014 + 0.014 * run) * Math.min(1, hsS) * B, bobX = Math.cos(this.bob) * (0.009 + 0.009 * run) * Math.min(1, hsS) * B;
-    cam.position.set(eye.x + Math.cos(this.yaw) * bobX, eye.y + 0.72 + bobY + br * 0.004 * (1 + tired * 2) * bB - land, eye.z - Math.sin(this.yaw) * bobX);
+    if (this.dirigindo) { this.pitch = Math.max(-1.1, Math.min(0.6, this.pitch)); this.tPitch = Math.max(-1.1, Math.min(0.6, this.tPitch)); this.dirigindo.camera(cam, alpha, dt); } // veiculos-v1
+    else {
+    cam.position.set(eye.x + Math.cos(this.yaw) * bobX, eye.y + 0.72 + bobY + br * 0.004 * (1 + tired * 2) * bB - land - 0.45 * (this.agK || 0), eye.z - Math.sin(this.yaw) * bobX);
     cam.rotation.set(this.pitch + br * 0.0025 * (1 + tired * 3) * bB, this.yaw + Math.sin(this.breathT * 0.5) * 0.0015 * bB, this.roll, 'YXZ');
+    }
     if (tired > 0.55 && br > 0.98 && !this._breathed) { this.audio.breath(tired); this._breathed = true; } else if (br < 0) this._breathed = false;
     this.game.applyShake(cam, dt);
     this.audio.listener = { x: cam.position.x, y: cam.position.y, z: cam.position.z };
@@ -213,19 +234,21 @@ export class Player {
       this.audio.passosZumbis(this.zombies && this.zombies.list, dt); }
 
     // armas-v2: arma de fogo (tiro, mira, recarga) em armas_jogo.js; zoom da mira por último na câmera
-    if (this.fogo) { if (this.w === 2) { this.fogo.late(dt, inp, cam); this.fogo.zoom(cam, this.fogo.status()); this.fogo.camKick(cam); } else { this.fogo.soltarZoom(cam); inp.aim = false; inp.reload = false; inp.tipoMun = false; } }
+    if (this.fogo) this.fogo.avancarBalas(dt); // maos-v26: balas no ar voam mesmo sem a arma na mão
+    if (this.fogo) { if (this.w === 2 && !this.dirigindo) { this.fogo.late(dt, inp, cam); this.fogo.zoom(cam, this.fogo.status()); this.fogo.camKick(cam); } else { this.fogo.soltarZoom(cam); inp.aim = false; inp.reload = false; inp.tipoMun = false; } }
     // ataque
     this.cd -= dt;
     const W = WEAPONS[this.w];
     if (this.w === 2 && this.fogo) { /* tiro tratado acima */ }
-    else if (inp.attack && this.cd <= 0 && !this.dead) {
+    else if (inp.attack && this.cd <= 0 && !this.dead && !this.dirigindo) {
       if (!W.melee && this.ammo <= 0) { this.audio.empty(); this.cd = 0.35; this.game.toast('Sem munição: troque de arma'); }
       else if (this.stam >= W.stam * 0.5 || this.running) {
         // correndo: o golpe sai mesmo com pouco fôlego e não tira o fôlego abaixo de 2 (o correr não desliga ao atacar)
-        this.cd = W.cd; this.swingT = 0; this.stam = this.running ? Math.max(Math.min(this.stam, 2), this.stam - W.stam) : this.stam - W.stam; this.hitDone = false;
+        const custo = W.stam * (W.melee ? this.game.pk?.folegoGolpe ?? 1 : 1); // parkour-v1: Força gasta menos fôlego no golpe
+        this.cd = W.cd; this.swingT = 0; this.stam = this.running ? Math.max(Math.min(this.stam, 2), this.stam - custo) : this.stam - custo; this.hitDone = false;
         this.golpes = (this.golpes || 0) + 1; if (this.running) this.golpesCorrendo = (this.golpesCorrendo || 0) + 1; // contadores para testes
         if (W.melee) this.audio.swing();
-        else { this.ammo--; this.audio.shot(); this.game.noise(cam.position, 75); this.vm[2].userData.flash.visible = true; this._hit(W); this.hitDone = true; this.game.hudWeapon(); }
+        else { this.ammo--; this.audio.shot(); this.game.noise(cam.position, RUIDO.tiroAntigo, { tipo: 'tiro', jogador: true }); this.vm[2].userData.flash.visible = true; this._hit(W); this.hitDone = true; this.game.hudWeapon(); }
       }
     }
     if (this.swingT >= 0) {
@@ -259,6 +282,11 @@ export class Player {
   }
 
   _hit(W) {
+    // parkour-v1: Força (e mão cortada) mudam o dano do golpe; o que acertou dá XP e, com a mão machucada, pode soltar a arma
+    const pk = this.game.pk; if (W.melee && pk) { const k = pk.fatorGolpe(); if (k !== 1) W = { ...W, dmg: W.dmg * k, chunk: W.chunk * k }; }
+    const tipo = this._hit0(W); if (W.melee && pk && tipo) pk.golpeu(W, tipo); return tipo;
+  }
+  _hit0(W) {
     const cam = this.camera, R = this.R;
     const o = cam.position, f = _f.set(0, 0, -1).applyQuaternion(cam.quaternion);
     const ray = new R.Ray({ x: o.x, y: o.y, z: o.z }, { x: f.x, y: f.y, z: f.z });
@@ -306,11 +334,12 @@ export class Player {
     const ref = own.ref;
     this.game.hitMarker();
     switch (own.type) {
-      case 'zombie': this.zombies.damage(ref, W.dmg * (0.85 + Math.random() * 0.3), dir, W.force, pt); break;
-      case 'chunk': case 'sub': case 'door': case 'divisoria': case 'escada': case 'movel': case 'quintal': case 'muroq': this.audio.hit(pt); this.world.hitStatic(own, W.chunk, pt, dir, W.force, W.rad); break;
+      case 'zombie': this.zombies.damage(ref, W.dmg * (0.85 + Math.random() * 0.3), dir, W.force, pt, { fonte: W.melee ? 'corpo' : 'fogo0' }); break; // historia-v1: dano por lugar
+      case 'chunk': case 'sub': case 'door': case 'divisoria': case 'escada': case 'movel': case 'quintal': case 'muroq': case 'base': this.audio.hit(pt); this.world.hitStatic(own, W.chunk, pt, dir, W.force, W.rad); break;
       case 'tree': this.audio.hit(pt); this.world.hitTree(ref, W.chunk, dir, W.force); break;
       case 'crate': this.world.breakCrate(ref); break;
       case 'car': this.world.hitCar(ref, pt, dir, W.force, true, W.chunk); break;
+      case 'veiculo': this.game.veiculos?.golpe(ref, W.chunk, pt, dir, W.force); break; // veiculos-v1
       case 'table': this.audio.hit(pt); this.world.hitTable(ref, W.chunk, pt, dir, W.force); break; // correção da prévia: tudo quebra
       case 'posteRua': this.world.hitPoste(ref, W.chunk, pt, dir, W.force); break;
       case 'praca': this.audio.hit(pt); if (this.game.praca) this.game.praca.hit(ref, W.chunk, pt, dir, W.force); break;
@@ -326,6 +355,7 @@ export class Player {
   }
 
   _use() {
+    if (this.game.veiculos?.usarDirigindo()) return; // veiculos-v1: dentro do carro, USAR/E = sair
     // item, baú ou porta: o mesmo alvo mostrado no aviso da tela (interact.js); nada através de paredes
     if (this.game.interact) { this.game.interact.use(); return; }
     if (this.game.invUI?.tryPickup()) return;
@@ -362,6 +392,7 @@ export class Player {
   }
 
   _viewModel(dt, hs) {
+    this.game.pk?.antesVM(this, dt); // parkour-v1: câmera do movimento e pose das mãos (beiral/peitoril/degrau) antes da arma
     const M = this.maos, iv = M ? M.avancar(dt, this) : this.w; // com os braços: a arma mostrada pode estar atrás da do jogo (trocando)
     this.objMao?.quadro(); // maos-v24 (v28): itens de mão presos aos ossos da malha em uso
     const W = WEAPONS[iv], m = this.vm[iv];
@@ -397,7 +428,7 @@ export class Player {
     else if (W.melee) poseGolpe(m, iv, this.swingT >= 0 && iv === this.w ? this.swingT : -1, { kx, bobX, bobY, run, resp: Math.sin(this.breathT || 0) * 0.003 }); // armas-v2.1: golpe por quadros-chave (golpe.js)
     this._inercia(dt, iv, m);
     if (!(iv === 2 && this.fogo)) M.posArma(m); // armas de fogo: guardar/sacar dentro de ArmaFogo.pose (armas-v2.1)
-    this.vm.forEach((v, k) => v.visible = k === iv && M.baixa < 0.97 && !(k === 2 && this.fogo && this.fogo.escondeVm));
+    this.vm.forEach((v, k) => v.visible = k === iv && M.baixa < 0.97 && !(k === 2 && this.fogo && this.fogo.escondeVm) && !this.dirigindo); // veiculos-v1: mãos no volante, arma guardada
     M.atualizar(this, m, iv, this.game.visao);
     if (iv === 2 && this.fogo && this.fogo._lun) M.mesh.visible = false; // luneta cobrindo a tela: sem braços
   }
