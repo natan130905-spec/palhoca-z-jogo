@@ -6,7 +6,7 @@
 // Se a página nova abrir ainda controlada pelo service worker da versão anterior, espera o novo assumir (até 6 s) antes de carregar
 // o jogo; se não assumir, desliga o antigo e recarrega uma vez. Na pasta game/ (desenvolvimento/testes) não há build: sem sw.
 (function () {
-  var B = '6258876c995a', foi = false;
+  var B = 'fece0a8c3c6c', foi = false;
   function vai() { if (foi) return; foi = true; var s = document.createElement('script'); s.type = 'module'; s.src = 'js/main.js'; document.body.appendChild(s); }
   var sw = null; try { sw = window.isSecureContext ? navigator.serviceWorker : null; } catch (e) { sw = null; } // iframe sem permissão: sem sw
   if (B.indexOf('__') === 0 || !sw) { vai(); return; }
