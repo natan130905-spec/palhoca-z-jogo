@@ -43,7 +43,7 @@ const CSS = `
 #hObj button{position:absolute;top:2px;right:2px;width:30px;height:30px;border:0;background:none;color:#cfc8b6;font:700 15px system-ui;pointer-events:auto;cursor:pointer;touch-action:manipulation}
 #hObj.ok{box-shadow:inset 0 0 0 2px #7fc36a}
 body.h-obj #hRadio{top:calc(var(--st,8px) + 90px + var(--objH,60px))}
-#hFala{position:fixed;left:50%;bottom:calc(var(--sb,8px) + 84px);transform:translateX(-50%);width:min(70vw,580px);z-index:5;pointer-events:auto;background:rgba(10,12,10,.86);border-radius:9px;
+#hFala{position:fixed;left:50%;bottom:calc(var(--sb,8px) + 84px);transform:translateX(-50%);width:min(70vw,580px);z-index:8;pointer-events:auto;background:rgba(10,12,10,.86);border-radius:9px;
   box-shadow:inset 0 0 0 1px rgba(233,228,212,.25);padding:9px 14px 10px;color:#f2ede0;font:500 clamp(13px,2.4vh,16px)/1.35 system-ui,sans-serif;touch-action:manipulation}
 #hFala[hidden]{display:none}#hFala b{display:block;color:#f08a2a;font-size:12px;letter-spacing:.06em;text-transform:uppercase}
 #hFala i{display:block;margin-top:4px;font:500 11px system-ui;color:#a9a293;font-style:normal;text-align:right}
@@ -162,12 +162,12 @@ export class Prefeitura {
   _falar() { const H = this.H; if (H.radioAtual && H.radioAtual[2] === 'perto') { H.fila = H.fila.filter(l => l[2] !== 'perto'); H._proxFala(); } // a legenda curta sai: fica só a caixa da conversa
     this.falaI = 0; this.falas = this.t.ferido ? [FALA_FERIDO, ...FALAS.slice(1)] : FALAS.slice(); this.vozes = this.t.ferido ? ['osni_ferido', ...VOZ.slice(1)] : VOZ.slice();
     this._mostraFala(); this.conversas = (this.conversas || 0) + 1; }
-  _mostraFala() { const tx = this.falas[this.falaI], e = this.elFala; e.querySelector('b').textContent = NOME; e.querySelector('span').textContent = tx; e.hidden = this.hudOff;
+  _mostraFala() { const tx = this.falas[this.falaI], e = this.elFala; e.querySelector('b').textContent = NOME; e.querySelector('span').textContent = tx; e.hidden = this.hudOff || !!this.G.celular?.aberto;
     this.falaT = Math.max(3.4, tx.length * 0.068); this.H.legendas = (this.H.legendas || 0) + 1; this.ultimaFala = tx;
     // integracao-7: voz gravada do Osni saindo dele (3D); a anterior para ao avançar. Sem o arquivo: a voz sintetizada de antes
     const S = this.H.sons, nv = this.vozes && this.vozes[this.falaI], h = nv ? S.voz(nv, { x: this.x, y: 1.6, z: this.z }, { canal: 'osni' }) : null;
     this.vozAtual = h ? nv : null;
-    if (h) this.falaT = Math.max(this.falaT, h.dur + 0.6); else { S.pararCanal('osni'); S.osni({ x: this.x, y: 1.6, z: this.z }, tx); } }
+    if (h) this.falaT = Math.min(15, Math.max(this.falaT, (Number.isFinite(h.dur) ? h.dur : 0) + 0.6)); else { S.pararCanal('osni'); S.osni({ x: this.x, y: 1.6, z: this.z }, tx); } }
   _proxFala() { if (this.falaI < 0) return; this.falaI++; if (this.falaI >= this.falas.length) { this.falaI = -1; this.elFala.hidden = true; this.H.sons.pararCanal('osni', 0.25); this.vozAtual = null; this._fimConversa(); } else this._mostraFala(); }
   _fimConversa() {
     const T = this.t, H = this.H; T.osni = 'segue'; if (!T.fim && T.etapa < 2) T.etapa = 2; H.salvar();
@@ -183,7 +183,12 @@ export class Prefeitura {
       if (!emIntro && this.falaI < 0 && Math.hypot(P.pos.x - this.x, P.pos.z - this.z) < 5) { this.levantou = true; this._falar(); } }
     else if (T.osni === 'segue') this._segue(dt, P);
     else if (T.osni === 'base') this._naBase(dt, P);
-    if (this.falaI >= 0) { this.falaT -= dt; if (this.falaT <= 0) this._proxFala(); if (this.elFala.hidden !== this.hudOff) this.elFala.hidden = this.hudOff; }
+    // v35.1: celular aberto = a caixa da conversa sai da frente do aparelho (a voz continua e as falas avançam sozinhas);
+    // na última fala ("abre esse celular aí") abrir o celular já encerra a conversa
+    if (this.falaI >= 0) { const cel = !!this.G.celular?.aberto;
+      if (cel && this.falaI === this.falas.length - 1) this._proxFala();
+      else { this.falaT -= dt; if (this.falaT <= 0) this._proxFala(); }
+      const esc = this.hudOff || cel; if (this.falaI >= 0 && this.elFala.hidden !== esc) this.elFala.hidden = esc; }
     this._desenha(dt);
     if (emIntro) { this._painel(null); this.elAlvo.hidden = true; return; }
     this._tutorial(dt, P);
