@@ -105,9 +105,15 @@ export class Historia {
     if (!this.s.intro && !/semintro/.test(location.hash)) { this.intro = new Intro(this); this.intro.iniciar(); }
     else { if (!this.s.intro) { this.s.intro = true; this.salvar(); } carroBatido(this.G); this._montarOsni(); this.pref.fimIntroT = this.G.time; if (!this.s.chamadas.rodoviaria && this.s.tut.fim) this.chamarEm = 4; }
   }
+  // v35: o caçador acorda sem nada; o taco dele caiu do carro, do lado (para salvar o Osni). Só se não tiver arma nem taco por perto
+  _tacoAoAcordar() { try { const G = this.G, U = G.invUI, P = G.player; if (!U || !P) return;
+    if (U.inv.slots.some(e => e && (e.id === 'taco' || e.id === 'marreta' || e.id === 'pistola'))) return;
+    if (U.world.items.some(it => it && it.id === 'taco' && Math.hypot(it.x - P.pos.x, it.z - P.pos.z) < 15)) return;
+    const a = P.yaw; U.world.spawn('taco', 1, P.pos.x - Math.sin(a) * 1.3 + Math.cos(a) * 0.5, 0, P.pos.z - Math.cos(a) * 1.3 - Math.sin(a) * 0.5);
+    G.toast?.('Seu taco caiu do carro. Pegue (USAR).', 4); } catch (e) { console.warn('taco', e); } }
   _montarOsni() { if (this.s.tut.osni !== 'nenhum') this.pref.montar(); }
   aoApagarIntro() { if (this.pref.ativo) this.pref.aoReiniciar(); else this._montarOsni(); } // intro-v1: no apagão da abertura o Osni já começa a lutar na praça
-  fimIntro() { this.intro = null; this.s.intro = true; this.salvar(); this.pref.fimIntroT = this.G.time; if (!this.pref.ativo) this._montarOsni();
+  fimIntro() { this.intro = null; this.s.intro = true; this.salvar(); this.pref.fimIntroT = this.G.time; if (!this.pref.ativo) this._montarOsni(); this._tacoAoAcordar();
     if (!this.s.chamadas.rodoviaria && (this.s.tut.fim || !this.pref.ativo)) this.chamarEm = 4; }
   aoReiniciar(first) {
     if (!this.ligada || first) return; this.chefeZ = null;

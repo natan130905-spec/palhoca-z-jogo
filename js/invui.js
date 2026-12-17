@@ -160,7 +160,8 @@ export class InventoryUI {
       const onTable = [['lata_feijao', 3, -0.45], ['bandagem', 2, -0.15], ['municao_9mm', 20, 0.15], ['dinamite', 1, 0.45]];
       for (const [id, q, o] of onTable) this.world.spawn(id, q, t.x + c * o, top, t.z - s * o);
     }
-    const onGround = [['tabua', 5, 1.2, -1.0], ['pregos', 30, 1.6, 0.2], ['agua', 2, -1.2, -0.8], ['marreta', 1, -1.0, 0.9]];
+    // v35: no jogo normal só um taco caído no chão (para não começar indefeso); o kit antigo do chão fica no modo #teste
+    const onGround = this.testMode ? [['tabua', 5, 1.2, -1.0], ['pregos', 30, 1.6, 0.2], ['agua', 2, -1.2, -0.8], ['marreta', 1, -1.0, 0.9]] : [['taco', 1, -1.0, 0.9]];
     for (const [id, q, ox, oz] of onGround) this.world.spawn(id, q, sx + ox, 0, sz + oz);
   }
 

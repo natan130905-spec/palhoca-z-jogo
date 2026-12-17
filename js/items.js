@@ -47,7 +47,8 @@ for (const [id, d] of Object.entries(ITENS_MIN)) if (!ITEMS[id]) ITEMS[id] = d; 
 export const CHEST_RECIPE = { tool: 'martelo', consume: [['tabua', 8]] };
 export const MAX_BUILT_CHESTS = 30;
 
-export const STARTING_KIT = [['taco', 1], ['marreta', 1], ['pistola', 1], ['municao_9mm', 12], ['dinamite', 3], ['celular', 1]];
+// v35: começa sem nada, só com o celular (mapa, rádio e missões); armas e itens se acham pela cidade. Teste: ?armas=1
+export const STARTING_KIT = [['celular', 1]];
 
 let seq = 0;
 export function newUid() { return 'i' + Date.now().toString(36) + (seq++).toString(36) + Math.random().toString(36).slice(2, 6); }

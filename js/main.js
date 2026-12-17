@@ -74,6 +74,12 @@ function avisoGrafico(on) {
   }
   if (a) a.hidden = !on;
 }
+// v35: "Novo jogo" — apaga o progresso (relógio, mochila, mundo, baús, base, carros, história, celular) e recomeça com a abertura.
+// O botão marca no sessionStorage e recarrega; a limpeza roda aqui, antes de qualquer coisa ler o save. Preferências (gráficos,
+// mira, campo de visão, rádio do YouTube, recorde) continuam.
+const SAVES_JOGO = ['pz_clock_v1', 'pz_inv_v1', 'pz_historia_v1', 'pz_marcadores_v1', 'pz_celular_dado_v1', 'pz_celular_app_v1', RET_KEY];
+try { if (sessionStorage.getItem('pz_novo') === '1') { sessionStorage.removeItem('pz_novo'); for (const k of SAVES_JOGO) localStorage.removeItem(k); } } catch (e) {}
+const temSave = () => { try { return SAVES_JOGO.slice(0, 3).some(k => localStorage.getItem(k) !== null); } catch (e) { return false; } };
 let retorno = null;
 try {
   const s = JSON.parse(localStorage.getItem(RET_KEY) || 'null'); localStorage.removeItem(RET_KEY);
@@ -192,6 +198,13 @@ function iniciar() {
   Promise.all([conta(carregarCidade(level)), conta(carregarModelosP2(level, lerTxt).catch(() => [])), conta(Promise.all([modoApocalipse() ? baixarCarcacas(level).catch(() => null) : null, baixarItens(level), preBaixarHistoria(level).catch(() => null)]))]).finally(() => setTimeout(() => { try { G = new Game(level, dayMinutes); window.__game = G; applyCtl(); barraPoe(4, 4); setTimeout(() => { const b = $('loadBar'); if (b) b.hidden = true; }, 400); } catch (e) { console.error(e); avisoGrafico(false); loadTxt('Erro: ' + e.message); } }, 30));
 }
 $('again').addEventListener('click', () => G && G.restart());
+$('novoJogo').hidden = !temSave();
+$('novoJogo').addEventListener('click', () => {
+  if (!confirm('Começar um jogo novo do zero?\n\nVocê perde a mochila, a base, os carros e o progresso da história. A abertura começa de novo.')) return;
+  try { sessionStorage.setItem('pz_novo', '1'); } catch (e) {}
+  if (G) { G.running = false; if (G.invUI) G.invUI.loading = true; } // não grava mais nada antes de recarregar
+  location.reload();
+});
 
 class Game {
   // tod / day / night continuam disponíveis para os outros módulos, agora vindos do relógio

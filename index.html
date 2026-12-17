@@ -192,6 +192,8 @@ button.big { font-family: var(--font-display); font-size: 24px; letter-spacing: 
   border: 0; border-radius: 2px; cursor: pointer; box-shadow: 0 0 0 3px rgba(232,185,35,.25); }
 button.big:focus-visible, select:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 button.big:disabled { opacity: .5; cursor: progress; }
+button.novo { font-family: var(--font-display); font-size: 16px; letter-spacing: .05em; padding: 10px 18px; min-height: 44px; color: var(--ink); background: transparent; border: 1px solid currentColor; cursor: pointer; }
+button.novo[hidden] { display: none; }
 select { font: inherit; font-size: 16px; color: var(--ink); background: #1d211a; border: 1px solid var(--line); padding: 8px 10px; border-radius: 2px; }
 label.q { display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: 15px; }
 .help { font-size: 14px; color: var(--muted); line-height: 1.5; border-top: 1px solid var(--line); padding-top: 10px; }
@@ -498,6 +500,7 @@ body.invopen #touch, body.invopen .hud { display: none !important; } /* com o in
     <p class="tag">O surto começou na BR-101. Ache comida, quebre o que estiver no caminho e sobreviva o máximo de noites que conseguir.</p>
     <div class="row">
       <button class="big" id="play" disabled>Carregando…</button>
+      <button class="novo" id="novoJogo" hidden>Novo jogo</button>
       <label class="q" for="daylen">Dia dura
         <select id="daylen">
           <option value="10">10 min</option>
