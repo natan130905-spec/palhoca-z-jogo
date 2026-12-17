@@ -7,6 +7,8 @@ import { lootMesa, toWorld } from './loot.js';
 import { LIM, Lote, geometrias, materialCaco, materialDaPeca, materialPorta, temVidro, pzShiftCPU } from './destrocos.js';
 import { Natureza } from './natureza.js';
 import { quebraMovel, passoMovel } from './destroco_movel.js'; // destroco-v1: destroço de móvel/eletrodoméstico
+import { desvanecer } from './desvanecer.js'; // streaming-v1: troca perto↔longe das casas em pontilhado
+import { clonarComGanchos, encadearShader } from './shaderutil.js';
 
 export const CELL = 48;
 const WALL_T = 0.25;
@@ -131,6 +133,7 @@ export class World {
     this.dynTrees = []; this.cars = [];
     this.wallMat = this.mats.wall; this.plainMat = this.mats.plain; this.roofMat = this.mats.roof;
     this.lodDist = [20, 40, 70][this.Q.level];
+    this.lodHist = 6; this.lodT = 0.45; this._lodPool = []; this._visT = 0; // streaming-v1: histerese (m) e duração da troca em pontilhado (s)
     this.T = makeTemplates(this.Q); this.doors = []; this.movingDoors = new Set();
     this.staticBody = null; // criado sob demanda; nunca é removido
     this.CRIT = 24; this.ready = false; this.sstat = { last: 0, max: 0, pending: 0, budget: 0, unloads: 0 };
@@ -139,7 +142,9 @@ export class World {
     this._ground();
     this._buildings();
     this._recortar();
+    this._paredeLonge();
     this._cellMeshes();
+    this._aquecerLod();
     this._trees();
     this._cars();
     this._crates();
@@ -406,7 +411,9 @@ export class World {
         list.forEach((ch, i) => { ch.finst = i; ch.fmesh = m; m.setMatrixAt(i, this._chMatrix(ch)); m.setColorAt(i, cor ? cor(ch) : ch.col); });
         m.computeBoundingSphere(); m.visible = false; this.scene.add(m); bl.farMeshes.push(m);
       };
-      far(chunks.filter(k => k.kind === 0 && !k.inner && !k.muro && k.t !== 'gable'), this.mats.wallFar);
+      // streaming-v1: o LOD de longe passa a ter os oitões (caixa virada prisma no shader, código no azul negativo da cor) e os muros;
+      // antes eles só existiam no LOD de perto e "nasciam" na troca (triângulo do telhado e muro aparecendo do nada a 30–55 m)
+      far(chunks.filter(k => k.kind === 0 && !k.inner), this.mats.wallFar, (ch) => ch.t === 'gable' ? _c.setRGB(ch.col.r, ch.col.g, -1 - ch.col.b) : ch.col);
       far(chunks.filter(k => k.kind === 1), this.mats.roofFar, farRoofColor); // cor média da telha/laje do prédio
       let cx = 0, cz = 0; for (const c of bl.cells) { cx += c.center.x; cz += c.center.z; }
       bl.center = new THREE.Vector3(cx / bl.cells.length, 0, cz / bl.cells.length);
@@ -571,7 +578,8 @@ export class World {
     const t0 = performance.now();
     for (const b of this.buildings) if (Math.hypot(b.cx - sx, b.cz - sz) < 80) this._genTables(b);
     this.tableBuildMs = performance.now() - t0; this.tableAllMs = this.tableBuildMs;
-    this.tableMesh = new THREE.InstancedMesh(tableGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true }), 160);
+    this.tableMesh = new THREE.InstancedMesh(tableGeometry(), desvanecer(new THREE.MeshLambertMaterial({ vertexColors: true }), this._uMesa = { value: new THREE.Vector4(0, 0, 18, 23.5) }, { chave: 'mesa' }), 160); // streaming-v1: pontilhado de 18 a 23,5 m (eram 24 m de uma vez)
+    this.tableMesh.userData.pzFade = { u: this._uMesa, cam: true };
     this.tableMesh.count = 0; this.tableMesh.frustumCulled = false; this.tableMesh.receiveShadow = this.Q.sombra ?? this.Q.level >= 1;
     this.scene.add(this.tableMesh); this._tblAt = null; this._tblT = 0;
   }
@@ -769,18 +777,63 @@ export class World {
   }
 
   // ---------------------------------------------------------------- visibilidade
+  // streaming-v1: a troca perto↔longe de um quarteirão é animada (lodT s) em PONTILHADO: os dois LODs são desenhados juntos e cada pixel
+  // é de um só (mesmo ruído, fatores complementares). Quarteirão que ainda não estava à vista troca na hora. Histerese de lodHist metros.
   updateVisibility(cam, viewDist) {
     const cx = cam.position.x, cz = cam.position.z;
+    const agora = performance.now(), dt = this._visT ? Math.min(0.1, (agora - this._visT) / 1000) : 0; this._visT = agora;
+    if (this._aquecer > 0 && --this._aquecer === 0) for (const m of this._aquecerM) { this.scene.remove(m); m.dispose(); }
     if (this.tableMesh) this._tablesNear(cx, cz);
     for (const bl of this.blocks.values()) {
       const d = Math.hypot(bl.center.x - cx, bl.center.z - cz) - bl.radius;
-      const vis = d < viewDist, near = d < this.lodDist;
-      for (const m of bl.meshes) m.visible = vis && near;
-      for (const m of bl.farMeshes) m.visible = vis && !near;
-      if (bl.floorMesh) bl.floorMesh.visible = vis && d < 20;
+      const vis = d < viewDist;
+      const near = bl.near ? d < this.lodDist + this.lodHist : d < this.lodDist;
+      if (near !== bl.near) { bl.near = near; if (!bl.visto || !vis) bl.fN = near ? 1 : 0; }
+      const alvo = near ? 1 : 0;
+      if (bl.fN === undefined) bl.fN = alvo;
+      if (bl.fN !== alvo) bl.fN = alvo > bl.fN ? Math.min(1, bl.fN + dt / this.lodT) : Math.max(0, bl.fN - dt / this.lodT);
+      const meio = bl.fN > 0 && bl.fN < 1;
+      if (meio && !bl.lodM) { bl.lodM = this._lodPool.pop() || this._lodMats(); this._lodTroca(bl, true); }
+      else if (!meio && bl.lodM) { this._lodTroca(bl, false); this._lodPool.push(bl.lodM); bl.lodM = null; }
+      if (bl.lodM) bl.lodM.U.value.x = bl.fN;
+      const vN = vis && bl.fN > 0, vF = vis && bl.fN < 1;
+      for (const m of bl.meshes) m.visible = vN;
+      for (const m of bl.farMeshes) m.visible = vF;
+      if (bl.floorMesh) bl.floorMesh.visible = vN; // streaming-v1: junto com o LOD de perto (pontilhado igual)
+      bl.visto = vis;
       if (bl.dirty) { for (const m of bl.meshes) m.instanceMatrix.needsUpdate = true; for (const m of bl.farMeshes) m.instanceMatrix.needsUpdate = true; bl.dirty = false; }
     }
     this.nat.update(cam, viewDist);
+  }
+  // conjunto de materiais da troca (um por quarteirão em troca; mesmo programa para todos: só o uniform muda)
+  _lodMats() {
+    const U = { value: new THREE.Vector4(1, 0, 0, 0) }, o = { modo: 'valor', chave: 'lodCasa' }, oi = { ...o, inverso: true };
+    return { U, house: desvanecer(clonarComGanchos(this.mats.house), U, o), glass: desvanecer(clonarComGanchos(this.mats.glass), U, o),
+      wall: desvanecer(clonarComGanchos(this.mats.wallFar), U, oi), roof: desvanecer(clonarComGanchos(this.mats.roofFar), U, oi) };
+  }
+  _lodTroca(bl, liga) {
+    const M = bl.lodM, mats = this.mats;
+    for (const m of bl.floorMesh ? [...bl.meshes, bl.floorMesh] : bl.meshes) m.material = liga ? (m.material === mats.glass ? M.glass : M.house) : (m.material === M.glass ? mats.glass : mats.house);
+    for (const m of bl.farMeshes) m.material = liga ? (m.material === mats.wallFar ? M.wall : M.roof) : (m.material === M.wall ? mats.wallFar : mats.roofFar);
+  }
+  // compila os programas da troca na abertura (malhas de 1 instância minúscula embaixo do chão, desenhadas 3 quadros)
+  _aquecerLod() {
+    const M = this._lodMats(); this._lodPool.push(M); this._aquecerM = []; this._aquecer = 3;
+    for (const [geo, mat] of [[this.T.plain, M.house], [this.T.pane, M.glass], [this.box, M.wall], [this.box, M.roof]]) {
+      const m = new THREE.InstancedMesh(geo, mat, 1); m.setMatrixAt(0, _m.compose(_p.set(0, -400, 0), _q.identity(), _s.set(1e-3, 1e-3, 1e-3))); m.setColorAt(0, _c.set(0xffffff));
+      m.frustumCulled = false; m.name = 'aquecer:lod'; this.scene.add(m); this._aquecerM.push(m); }
+  }
+  // parede de longe: instância com o azul da cor negativo = oitão (a caixa vira prisma: os vértices de cima vão para o meio)
+  _paredeLonge() {
+    encadearShader(this.mats.wallFar, 'oitaoLonge', (sh) => {
+      sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+#ifdef USE_INSTANCING_COLOR
+  if (instanceColor.z < 0.0 && transformed.y > 0.0) transformed.x = 0.0;
+#endif`).replace('#include <color_vertex>', `#include <color_vertex>
+#ifdef USE_INSTANCING_COLOR
+  if (instanceColor.z < 0.0) vColor.z = -instanceColor.z - 1.0;
+#endif`);
+    });
   }
 
   // ---------------------------------------------------------------- dano e destruição

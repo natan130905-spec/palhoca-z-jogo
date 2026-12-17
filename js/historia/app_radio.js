@@ -112,6 +112,9 @@ function desenhaExtras(A, cel, g, W, H) {
     g.fillStyle = '#fff'; g.font = f(800, 11); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('!', x, y - 16.5);
     g.font = f(700, 10.5); const tw = g.measureText(M.titulo).width + 10; g.fillStyle = 'rgba(16,19,22,.86)'; rr(g, x - tw / 2, y + 3, tw, 15, 5); g.fill(); g.fillStyle = '#f2f2f0'; g.fillText(M.titulo, x, y + 11);
     A.ultMissaoTela = [x, y]; }
+  // intro-v1: alvo do tutorial (Osni / zumbi do agachar): alfinete amarelo
+  { const tu = Hs.pref?.alvoMapa?.(); if (tu) { const [x, y] = A.tela(tu.x, tu.z); g.fillStyle = '#e8b923'; g.strokeStyle = '#14120e'; g.lineWidth = 1.4; g.beginPath(); g.arc(x, y - 16, 9, Math.PI * 0.82, Math.PI * 0.18); g.lineTo(x, y - 2); g.closePath(); g.fill(); g.stroke();
+    g.font = f(700, 10.5); g.textAlign = 'center'; g.textBaseline = 'middle'; const tw = g.measureText(tu.nome).width + 10; g.fillStyle = 'rgba(16,19,22,.86)'; rr(g, x - tw / 2, y + 3, tw, 15, 5); g.fill(); g.fillStyle = '#ffe08a'; g.fillText(tu.nome, x, y + 11); A.ultTutTela = [x, y]; } }
   // base
   if (Hs.s.base && B[Hs.s.base.i]) { const p = B[Hs.s.base.i].p; poligono(A, g, p); g.fillStyle = 'rgba(80,180,90,.35)'; g.fill(); g.strokeStyle = '#3f9a4c'; g.lineWidth = 1.6; g.stroke();
     const c = Hs.centroBase(), [x, y] = A.tela(c.x, c.z); casinha(g, x, y - 4, 8, '#5fbf6a'); g.font = f(700, 10); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#14120e'; g.fillText('BASE', x, y + 13); }

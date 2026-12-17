@@ -198,6 +198,8 @@ label.q { display: flex; gap: 8px; align-items: center; color: var(--muted); fon
 .help b { color: var(--ink); font-weight: 600; }
 .cred { font-size: 10px; color: var(--muted); line-height: 1.35; margin-top: 8px; opacity: .8; }
 #loadTxt { font-size: 14px; color: var(--hazard); min-height: 1.2em; letter-spacing: .05em; }
+#loadBar { width: min(320px, 70vw); height: 4px; margin: 6px auto 0; background: rgba(255,255,255,.12); border-radius: 2px; overflow: hidden; }
+#loadBar > i { display: block; height: 100%; width: 0; background: var(--hazard); transition: width .2s linear; }
 .stats2 { font-size: 20px; display: grid; gap: 4px; }
 .stats2 b { font-family: var(--font-display); font-weight: 400; color: var(--hazard); }
 /* modo de diagnóstico geográfico (escondido por padrão) */
@@ -569,6 +571,7 @@ body.invopen #touch, body.invopen .hud { display: none !important; } /* com o in
       </label>
     </div>
     <div id="loadTxt"></div>
+    <div id="loadBar" hidden role="progressbar" aria-label="Carregando"><i></i></div>
     <div class="help" id="helpDesk"><b>PC:</b> WASD anda · Mouse mira · Clique ataca · Shift corre · Espaço pula · 1–6 barra rápida · Q troca arma · E usar (item, porta, baú) · I inventário · G joga dinamite · F lanterna · P diagnóstico (T +1 h, Y acelera) · Esc pausa</div>
     <div class="help" id="helpMob"><b>Celular:</b> lado esquerdo move · lado direito mira · botão vermelho ataca · o aviso de ação (ex.: <b>ABRIR</b>, <b>PEGAR MAÇÃ</b>) aparece ao mirar em itens, portas e baús — toque nele · barra de baixo troca a arma · mochila (topo) abre o inventário · ≡ menu (lanterna, diagnóstico, pausa). Gire o celular deitado.</div>
     <div class="cred" id="creditos">Mapa: © colaboradores do OpenStreetMap · Overture Maps Foundation · Google Open Buildings (CC BY 4.0) · Microsoft (ODbL) · contém dados Copernicus Sentinel-2 modificados (2026) · usos das lojas: Overture places (Meta, Microsoft, Foursquare). Mapa do jogo sob ODbL. Nomes de lojas são fictícios.</div>
@@ -640,4 +643,4 @@ body.invopen #touch, body.invopen .hud { display: none !important; } /* com o in
   "rapier": "https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.21.0/dist/rapier.mjs"
 } }
 </script>
-<script type="module" src="js/main.js"></script>
+<script src="js/inicio.js"></script><!-- streaming-v1: liga o service worker (versão publicada) e carrega js/main.js -->

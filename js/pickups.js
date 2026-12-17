@@ -6,9 +6,23 @@ import * as THREE from 'three';
 import { ITEMS, newUid } from './items.js';
 import { ITEM_ALIAS, normArma } from './armas_estado.js';
 import { lerGLB, base64ParaBuffer } from './cidade_p1.js';
+import { desvanecer } from './desvanecer.js';
+// streaming-v1: modelos dos itens baixados antes do mundo existir (main.js, "Montando a cidade…"): o item já nasce com o modelo, sem
+// trocar a caixa colorida pelo modelo à vista do jogador.
+const _itens = {};
+const baixarItem = (nome, nivel) => _itens[nome + nivel] || (_itens[nome + nivel] = Promise.all([
+  fetch(`models/itens/${nome}${nivel === 0 ? '_leve' : ''}.glb.txt`).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); }),
+  new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = `tex/itens/${nome}.webp`; }),
+]).catch((e) => { delete _itens[nome + nivel]; throw e; }));
+export const baixarItens = (nivel) => Promise.all(Object.values(MODELO_ITEM).map(n => baixarItem(n, nivel).catch(() => null)));
 const MODELO_ITEM = { agua: 'garrafa', lata_feijao: 'lata', maca: 'maca', banana: 'banana' }; // item → modelo próprio (game/models/itens/<nome>[_leve].glb.txt)
 
 const CAP = 256;
+// streaming-v1: item de mesa (fix) entra em PONTILHADO junto com a mesa (18–23,5 m, world.js), em vez de surgir a 28–30 m; item solto
+// no chão (fix = false) continua visível de longe como antes. Raio por instância no atributo aPzR.
+const R_FIX = 23.5, FAIXA_FIX = 5.5, U_ITEM = { value: new THREE.Vector4() };
+const comRaio = (m, cap) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(cap).fill(1e4), 1); m.geometry.setAttribute('aPzR', a);
+  desvanecer(m.material, U_ITEM, { chave: 'item', atributo: 'aPzR', faixa: FAIXA_FIX }); m.userData.pzFade = { u: U_ITEM, cam: true, attr: 'aPzR', faixa: FAIXA_FIX }; return m; };
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color(), _up = new THREE.Vector3(0, 1, 0), _d = new THREE.Vector3();
 
 export class WorldItems {
@@ -16,19 +30,19 @@ export class WorldItems {
     this.scene = scene; this.rw = rw; this.R = R;
     this.items = []; this.rev = 0; this.listeners = [];
     this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(), CAP);
-    this.mesh.count = 0; this.mesh.frustumCulled = false; this.mesh.setColorAt(0, _c.set(0xffffff));
+    this.mesh.count = 0; this.mesh.frustumCulled = false; this.mesh.setColorAt(0, _c.set(0xffffff)); comRaio(this.mesh, CAP);
     scene.add(this.mesh);
     this.tables = []; this.modelos = {};
     for (const [id, nome] of Object.entries(MODELO_ITEM)) this._carregaModelo(id, nome, nivel);
   }
   async _carregaModelo(id, nome, nivel) {
     try {
-      const txt = await fetch(`models/itens/${nome}${nivel === 0 ? '_leve' : ''}.glb.txt`).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); });
+      const [txt, img] = await baixarItem(nome, nivel); // streaming-v1: normalmente já baixado na montagem da cidade
       const d = lerGLB(base64ParaBuffer(txt)), g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(d.P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(d.N, 3)); g.setAttribute('uv', new THREE.BufferAttribute(d.U, 2)); g.setIndex(new THREE.BufferAttribute(d.I, 1));
       g.computeBoundingBox(); const h = g.boundingBox.max.y - g.boundingBox.min.y;
-      const tex = await new THREE.TextureLoader().loadAsync(`tex/itens/${nome}.webp`); tex.colorSpace = THREE.SRGBColorSpace; tex.flipY = false; // UV do glTF (v = 0 em cima)
-      const m = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({ map: tex }), 64); m.count = 0; m.frustumCulled = false; m.name = 'item:' + nome;
+      const tex = new THREE.Texture(img); tex.needsUpdate = true; tex.colorSpace = THREE.SRGBColorSpace; tex.flipY = false; // UV do glTF (v = 0 em cima)
+      const m = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({ map: tex }), 64); m.count = 0; m.frustumCulled = false; m.name = 'item:' + nome; comRaio(m, 64);
       this.scene.add(m); this.modelos[id] = { mesh: m, h, n: 0 }; this._dirty = true;
     } catch (e) { console.warn('item sem modelo (caixa):', id, e.message || e); }
   }
@@ -92,14 +106,15 @@ export class WorldItems {
       const it = this.items[i], d = ITEMS[it.id], sz = d.size, md = this.modelos[it.id];
       const bob = it.fix ? 0 : 0.02 + Math.sin(t * 2 + i) * 0.015;
       _q.setFromAxisAngle(_up, it.fix ? it.ry : it.ry + t * 0.6);
-      if (md && md.n < md.mesh.instanceMatrix.count) { _p.set(it.x, it.y + md.h / 2 + bob, it.z); md.mesh.setMatrixAt(md.n++, _m.compose(_p, _q, _s.set(1, 1, 1))); continue; } // modelo em medida real (centro na origem)
+      const rf = it.fix ? R_FIX : 1e4;
+      if (md && md.n < md.mesh.instanceMatrix.count) { _p.set(it.x, it.y + md.h / 2 + bob, it.z); md.mesh.geometry.attributes.aPzR.array[md.n] = rf; md.mesh.setMatrixAt(md.n++, _m.compose(_p, _q, _s.set(1, 1, 1))); continue; } // modelo em medida real (centro na origem)
       _p.set(it.x, it.y + sz[1] / 2 + bob, it.z);
-      this.mesh.setMatrixAt(nc, _m.compose(_p, _q, _s.set(sz[0], sz[1], sz[2])));
+      this.mesh.setMatrixAt(nc, _m.compose(_p, _q, _s.set(sz[0], sz[1], sz[2]))); this.mesh.geometry.attributes.aPzR.array[nc] = rf;
       if (this._dirty) this.mesh.setColorAt(nc, _c.set(d.color));
       nc++;
     }
-    this.mesh.count = nc;
-    for (const k in this.modelos) { const md = this.modelos[k]; md.mesh.count = md.n; md.mesh.visible = md.n > 0; if (md.n) md.mesh.instanceMatrix.needsUpdate = true; }
+    this.mesh.count = nc; this.mesh.geometry.attributes.aPzR.needsUpdate = true;
+    for (const k in this.modelos) { const md = this.modelos[k]; md.mesh.count = md.n; md.mesh.visible = md.n > 0; if (md.n) { md.mesh.instanceMatrix.needsUpdate = true; md.mesh.geometry.attributes.aPzR.needsUpdate = true; } }
     this.mesh.instanceMatrix.needsUpdate = true;
     if (this._dirty && this.mesh.instanceColor) { this.mesh.instanceColor.needsUpdate = true; this._dirty = false; }
   }

@@ -21,6 +21,7 @@ import * as THREE from 'three';
 import { encadearShader } from './shaderutil.js';
 import { geoCarroUnico } from './carro_base.js';
 import { lerGLB, base64ParaBuffer } from './cidade_p1.js';
+import { desvanecer, marcarDesv } from './desvanecer.js'; // streaming-v1
 
 export const CELULA = 48;
 const SW = 2.4, CURB = 0.15; // iguais a roads.js
@@ -29,6 +30,12 @@ const Y_RUA = { motorway: 0.06, trunk: 0.06, primary: 0.055, secondary: 0.05, te
 const PRINCIPAL = new Set(['primary', 'secondary', 'trunk', 'primary_li', 'secondary_', 'tertiary']);
 // raios de desenho [Leve, Médio, Alto] por classe: 0 grande (carcaça, barricada), 1 médio (entulho, tábuas), 2 pequeno (decalque, capim)
 const RAIO = [[90, 100, 140], [65, 70, 85], [48, 55, 65]]; // raio de desenho por classe (0 carros/barricadas, 1 médios, 2 miúdos) × qualidade
+// streaming-v1: o que entra no raio aparece em PONTILHADO (sólidos/carcaças) ou crescendo/clareando (planos/decalques) numa faixa que
+// termina DESVIO m antes do raio, medida pela câmera — o conjunto desenhado é refeito a cada 5 m, então quem entra no conjunto ainda
+// está invisível. O raio de seleção ganha DESVIO para o alcance visível continuar o de antes. Geração à frente: fila até R0 + GER_EXTRA,
+// mais na direção do movimento, e fatia maior quando um setor ainda não gerado chega perto.
+const DESVIO = 5.5, FAIXA_SOL = 10, GER_EXTRA = 70;
+const RAIO_SEL = (c, L) => RAIO[c][L] + DESVIO;
 const CAP = { manchas: [2800, 4200, 5600], planos: [4200, 6500, 9000], caixas: [2000, 3200, 4400], cil: [400, 650, 900], blocos: [2600, 4200, 5800], carros: [80, 120, 160], poeira: [700, 1100, 1500] };
 const DENS = [0.75, 1, 1.15]; // densidade dos miúdos (planos/manchas/blocos soltos) por qualidade
 const R_COL = 62, R_COL_SAI = 70;
@@ -39,6 +46,18 @@ const COR_POEIRA = [2.2, 2.05, 1.8];
 export const hu = (...k) => { let n = 0x2545f491; for (const v of k) { n = Math.imul(n ^ (Math.round(v * 16) | 0), 0x85ebca6b); n ^= n >>> 13; n = Math.imul(n, 0xc2b2ae35); n ^= n >>> 16; } return (n >>> 0) / 4294967296; };
 function rnd(seed) { let s = (Math.floor(seed * 4294967296) >>> 0) || 1; return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296); }
 
+// streaming-v1: arquivos das carcaças do Meshy (textura + 2 modelos). main.js chama na montagem da cidade (antes do mundo existir):
+// com eles prontos, as carcaças entram já no 1º quadro — antes trocavam o carro procedural pelo modelo à vista (~1 s depois, a 48 m).
+const _carc = {};
+export function baixarCarcacas(L) {
+  const suf = L === 0 ? '_leve' : '', base = 'models/carros/';
+  if (!_carc[suf]) _carc[suf] = Promise.all([
+    new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = `tex/carros/carcacas${suf}.webp`; }),
+    ...['a', 'b'].map(k => fetch(`${base}carcaca_${k}${suf}.glb.txt`).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); })),
+  ]).then(([img, a, b]) => ({ img, txt: { a, b } }));
+  _carc[suf].catch(() => { delete _carc[suf]; });
+  return _carc[suf];
+}
 export function modoApocalipse() {
   try { const q = new URLSearchParams(location.search).get('apoc'); if (q === '0') return null; if (q === 'tudo') return 'tudo'; } catch (e) {}
   return 'amostra';
@@ -405,16 +424,20 @@ class Lote {
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.mesh.setColorAt(0, new THREE.Color(1, 1, 1)); this.mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
     this.mesh.count = 0; this.mesh.frustumCulled = false; scene.add(this.mesh); this.n = 0;
   }
+  // streaming-v1: raio por instância (fim do pontilhado) para os sólidos (classes diferentes na mesma malha)
+  comRaio(U) { this.raio = new THREE.InstancedBufferAttribute(new Float32Array(this.cap).fill(1e4), 1); this.raio.setUsage(THREE.DynamicDrawUsage); this.geo.setAttribute('aPzR', this.raio);
+    marcarDesv(this.mesh, U, true, { attr: 'aPzR', faixa: FAIXA_SOL }); return this; }
   comeca() { this.n = 0; }
   poe(it, mat) {
     if (this.n >= this.cap) return false; const k = this.n++;
     this.mesh.instanceMatrix.array.set(mat || it.m, k * 16); this.cel.array.set(it.cel, k * 4); this.mesh.instanceColor.array.set(it.cor, k * 3); if (this.up) this.up.array[k] = it.up || 0;
     if (this.dano) this.dano.array.set(it.dano || ZERO4, k * 4);
+    if (this.raio) this.raio.array[k] = it.rF || 1e4;
     return true;
   }
   fecha() {
     const n = this.n; this.mesh.count = n; this.mesh.visible = n > 0;
-    for (const [a, s] of [[this.mesh.instanceMatrix, 16], [this.cel, 4], [this.mesh.instanceColor, 3], [this.up, 1], [this.dano, 4]]) { if (!a) continue; a.clearUpdateRanges(); a.addUpdateRange(0, Math.max(1, n) * s); a.needsUpdate = true; }
+    for (const [a, s] of [[this.mesh.instanceMatrix, 16], [this.cel, 4], [this.mesh.instanceColor, 3], [this.up, 1], [this.dano, 4], [this.raio, 1]]) { if (!a) continue; a.clearUpdateRanges(); a.addUpdateRange(0, Math.max(1, n) * s); a.needsUpdate = true; }
   }
 }
 
@@ -433,6 +456,8 @@ export class Apocalipse {
     this.U = { value: new THREE.Vector4(0, 0, RAIO[2][L], RAIO[2][L]) }; this.U1 = { value: new THREE.Vector4(0, 0, RAIO[1][L], RAIO[1][L]) };
     const sc = G.scene, sh = G.Q.sombra ?? L >= 1;
     this.matSol = matSolido(L, this.atlas); this.matPla = matPlanos(L, this.atlas, this.U, this.U1); this.matMan = matManchas(this.atlas, this.U); this.matPoe = matPoeira(this.atlas, this.U1); this.matCar = matCarro(L, this.atlas);
+    this.UD = { value: new THREE.Vector4(0, 0, 0, 0) }; // streaming-v1: pontilhado dos sólidos (raio vem do atributo aPzR de cada instância)
+    const oD = { chave: 'apocDesv', atributo: 'aPzR', faixa: FAIXA_SOL }; desvanecer(this.matSol, this.UD, oD); desvanecer(this.matCar, this.UD, oD); this.oD = oD;
     const quad = new THREE.PlaneGeometry(1, 1), cil = comCor(new THREE.CylinderGeometry(0.5, 0.5, 1, L >= 1 ? 10 : 7, 1));
     this.lotes = {
       poeira: new Lote(sc, quad, this.matPoe, CAP.poeira[L], 'poeira', true),
@@ -443,6 +468,8 @@ export class Apocalipse {
       blocos: new Lote(sc, geoBloco(), this.matSol, CAP.blocos[L], 'blocos'),
       carros: new Lote(sc, geoCarroUnico(), this.matCar, CAP.carros[L], 'carros', 'dano'),
     };
+    for (const k of ['caixas', 'cil', 'blocos', 'carros']) this.lotes[k].comRaio(this.UD);
+    for (const k of ['manchas', 'planos', 'poeira']) marcarDesv(this.lotes[k].mesh, k === 'poeira' ? this.U1 : this.U, true, { apoc: k });
     this.lotes.manchas.mesh.renderOrder = 5; this.lotes.poeira.mesh.renderOrder = 4;
     // colunas de fumaça de 2–3 prédios queimados (fixas; 1 chamada de desenho; nunca refeitas)
     this.UT = { value: 0 }; this.fumaca = new Lote(sc, quad, matFumaca(this.atlas, this.UT), 48, 'fumaca', true); this.fumaca.mesh.renderOrder = 6;
@@ -1052,15 +1079,24 @@ export class Apocalipse {
     if (!this.ligado) return;
     this.UT.value += real || 0;
     const x = cam.position.x, z = cam.position.z, L = this.L, W = this.W;
-    // setores a gerar (perto primeiro), em tarefas pequenas com orçamento de tempo por quadro
-    const R0 = RAIO[0][L], t0 = performance.now(), orc = this.G.mobile ? 1.2 : 2;
+    this.U.value.x = this.U1.value.x = x; this.U.value.y = this.U1.value.y = z; // streaming-v1: faixa dos planos/decalques pela câmera
+    // direção e velocidade do movimento (para gerar à frente; dirigindo anda 12+ m/s)
+    if (this._px !== undefined && real > 0) { const vx = (x - this._px) / real, vz = (z - this._pz) / real, k = Math.min(1, real * 2); this._vx = (this._vx || 0) * (1 - k) + vx * k; this._vz = (this._vz || 0) * (1 - k) + vz * k; }
+    this._px = x; this._pz = z;
+    // setores a gerar (perto primeiro, com bônus na direção do movimento), em tarefas pequenas com orçamento de tempo por quadro
+    const R0 = RAIO_SEL(0, L), t0 = performance.now(), vel = Math.hypot(this._vx || 0, this._vz || 0);
     if (Math.hypot(x - this.fx, z - this.fz) > 8) {
       this.fx = x; this.fz = z; this.fila = [];
-      const c0 = W.cellNear(x, z), r = Math.ceil((R0 + 30) / CELULA);
+      const ext = R0 + GER_EXTRA, c0 = W.cellNear(x, z), r = Math.ceil(ext / CELULA), ux = vel > 1 ? this._vx / vel : 0, uz = vel > 1 ? this._vz / vel : 0;
       for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) { const X = c0.cx + dx, Z = c0.cz + dz; if (X < 0 || Z < 0 || X >= W.NX || Z >= W.NZ) continue;
-        const ci = Z * W.NX + X; if (this._feito(ci)) continue; const d = W._rectDist(W.cells[ci], x, z); if (d <= R0 + 30) this.fila.push([d, ci]); }
+        const ci = Z * W.NX + X; if (this._feito(ci)) continue; const c = W.cells[ci], d = W._rectDist(c, x, z); if (d > ext) continue;
+        const frente = (c.center ? (c.center.x - x) * ux + (c.center.z - z) * uz : 0); this.fila.push([d - Math.max(0, frente) * 0.5, ci, d]); }
       this.fila.sort((a, b) => b[0] - a[0]); // as tarefas do setor em andamento continuam
     }
+    // atrasado (setor ainda não gerado entrando no raio de desenho): fatia maior até alcançar
+    const atras = this.fila.length && this.fila[this.fila.length - 1][2] < R0 + 12 + vel * 2;
+    const orc = (this.G.mobile ? 1.2 : 2) * (atras ? 3 : 1);
+    this.est.atrasado = (this.est.atrasado || 0) + (atras ? 1 : 0);
     while (performance.now() - t0 < orc) {
       if (!this.tarefas.length) { if (!this.fila.length) break; const [, ci] = this.fila.pop(); if (this._feito(ci)) continue; this._feitas.add(ci); this.tarefas = this._tarefas(ci).reverse(); this.sujo = true; continue; }
       this._faz(this.tarefas.pop()); this.sujo = true; this.est.tarefas = (this.est.tarefas || 0) + 1;
@@ -1077,19 +1113,18 @@ export class Apocalipse {
   async _carregarCarcacas(L, sc, sh) {
     try {
       if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('carcacas') === '0') return;
-      const suf = L === 0 ? '_leve' : '', base = 'models/carros/';
-      const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = `tex/carros/carcacas${suf}.webp`; });
+      const { img, txt: T } = await baixarCarcacas(L); // streaming-v1: normalmente já baixado na tela "Montando a cidade…"
       const geo = {};
       for (const k of ['a', 'b']) {
-        const txt = await fetch(`${base}carcaca_${k}${suf}.glb.txt`).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); });
+        const txt = T[k];
         const d = lerGLB(base64ParaBuffer(txt)), g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.BufferAttribute(d.P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(d.N, 3)); g.setAttribute('uv', new THREE.BufferAttribute(d.U, 2));
         g.setIndex(new THREE.BufferAttribute(d.I, 1)); g.computeBoundingBox(); geo[k] = g;
       }
       const tex = new THREE.Texture(img); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = L >= 1 ? 8 : 2; tex.needsUpdate = true;
-      const mat = matCarcaca(L, tex), cap = CAP.carros[L];
+      const mat = desvanecer(matCarcaca(L, tex), this.UD, this.oD), cap = CAP.carros[L];
       for (const [k, nome] of [['a', 'carA'], ['b', 'carB']]) {
-        const lo = new Lote(sc, geo[k], mat, cap, 'carcaca_' + k, 'dano'); lo.mesh.castShadow = sh; lo.mesh.receiveShadow = sh; lo.mesh.visible = false; this.lotes[nome] = lo;
+        const lo = new Lote(sc, geo[k], mat, cap, 'carcaca_' + k, 'dano').comRaio(this.UD); lo.mesh.castShadow = sh; lo.mesh.receiveShadow = sh; lo.mesh.visible = false; this.lotes[nome] = lo;
         geo[k].dispose(); // o Lote guardou um clone
       }
       const bA = geo.a.boundingBox, bB = geo.b.boundingBox;
@@ -1108,7 +1143,7 @@ export class Apocalipse {
   }
   _refaz(x, z) {
     const t0 = performance.now(), W = this.W, L = this.L; this.cx = x; this.cz = z; this.sujo = false;
-    const R = [RAIO[0][L], RAIO[1][L], RAIO[2][L]], R2 = R.map(r => r * r);
+    const R = [RAIO_SEL(0, L), RAIO_SEL(1, L), RAIO_SEL(2, L)], R2 = R.map(r => r * r);
     for (const k in this.lotes) this.lotes[k].comeca();
     this.vivos = [];
     const c0 = W.cellNear(x, z), r = Math.ceil(R[0] / CELULA) + 1;
@@ -1117,10 +1152,11 @@ export class Apocalipse {
       if (W._rectDist(W.cells[Z * W.NX + X], x, z) > R[0]) continue;
       for (const it of cel.itens) { const ddx = it.x - x, ddz = it.z - z; if (ddx * ddx + ddz * ddz > R2[it.c]) continue;
         if (it.carId && this.ocultos.has(it.carId)) continue;
+        it.rF = R[it.c] - DESVIO;
         if (it.ch) { const ch = it.ch; if (!ch.alive || ch.fractured || (it.cel === this.cel.vidroQuebrado && ch.vidroQuebrado)) continue; this.vivos.push(it); }
         if (it.l === 'carros' && this.carM) this.lotes[it.mod ? 'carB' : 'carA'].poe(it, this._matCarM(it)); else this.lotes[it.l].poe(it); } }
     for (const k in this.lotes) { this.lotes[k].fecha(); this.est.desenhados[k] = this.lotes[k].n; }
-    this.U.value.set(x, z, R[2], R[2]); this.U1.value.set(x, z, R[1], R[1]);
+    this.U.value.z = this.U.value.w = R[2] - DESVIO; this.U1.value.z = this.U1.value.w = R[1] - DESVIO; // centro = câmera (update)
     this.est.refazMs = performance.now() - t0; this.est.celulas = this.celulas.size;
   }
   _colisores(x, z) {
@@ -1145,6 +1181,8 @@ export class Apocalipse {
     else { this.cx = 1e9; this.sujo = true; }
     this._pintaCarros(on);
   }
+  // streaming-v1: na tela de carregamento, gera em volta do ponto inicial (o que se vê de cara já pronto, sem aparecer na frente)
+  gerarInicio(x, z) { this.gerarPerto(x, z, RAIO_SEL(0, this.L) + 30); }
   // gera tudo até o raio (testes/capturas)
   gerarPerto(x, z, r) { const W = this.W, c0 = W.cellNear(x, z), n = Math.ceil(r / CELULA) + 1;
     for (let dz = -n; dz <= n; dz++) for (let dx = -n; dx <= n; dx++) { const X = c0.cx + dx, Z = c0.cz + dz; if (X < 0 || Z < 0 || X >= W.NX || Z >= W.NZ) continue;

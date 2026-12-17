@@ -19,10 +19,11 @@ import { BuildMode } from './build.js';
 import { installAtmos, atmosUpdate, atmosQuadro, ATM } from './atmos.js';
 import { Vento } from './vento.js';
 import { BR_FILES, HOUSE_GLOW } from './houses.js';
-import { Marcos } from './marcos.js';
+import { Marcos, prefetchMarcos } from './marcos.js';
 import { Praca } from './praca.js';
 import { carregarCidade } from './cidade_p1.js';
-import { Apocalipse, modoApocalipse } from './apocalipse.js'; // apocalipse-v1: cidade abandonada (camada de decoração; ?apoc=0 desliga)
+import { Apocalipse, modoApocalipse, baixarCarcacas } from './apocalipse.js';
+import { baixarItens } from './pickups.js'; // streaming-v1 // apocalipse-v1: cidade abandonada (camada de decoração; ?apoc=0 desliga)
 import { carregarModelosP2 } from './kit_moveis.js';
 import { qualidade, adaptJanela, periodoTela } from './qualidade.js';
 import { AjusteVisual } from './ajuste.js';
@@ -34,7 +35,7 @@ import { ArmaFogo } from './armas_jogo.js';
 import { ObjetosMao } from './objetos_mao.js'; // maos-v24: taco, marreta e itens de mão v28
 import { IDS_ACESSORIOS } from './acessorios.js';
 import { MapaCelular } from './mapa_celular.js'; // mapa-v1: item Celular (app Mapa)
-import { Historia } from './historia/historia.js'; // historia-v1: abertura, rádio/missões, base, zumbis com nome
+import { Historia, preBaixarHistoria } from './historia/historia.js'; // historia-v1: abertura, rádio/missões, base, zumbis com nome
 import { Sobrevivencia } from './sobrevivencia/sobrev.js'; // sobrevivencia-v1: revistar móveis, cozinhar, vômito, base
 import { Veiculos } from './veiculos.js'; // veiculos-v1: carros dirigíveis
 const moonLuz = (el) => Math.max(0, Math.min(1, -el * 3)); // lua alta: um pouco de luz para os zumbis
@@ -84,31 +85,38 @@ function loadImage(url) {
   return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
 }
 
+// streaming-v1: barra de progresso da tela inicial (arquivos prontos / total conhecido)
+const barra = { n: 0, tot: 0 };
+function barraPoe(n, tot) { const b = $('loadBar'); if (!b) return; b.hidden = false; b.firstElementChild.style.width = Math.min(100, tot ? n / tot * 100 : 0).toFixed(1) + '%'; }
+const conta = (p) => p.finally(() => barraPoe(++barra.n, barra.tot));
 async function boot() {
   try {
     loadTxt('Carregando física…');
+    barra.tot = 9 + TEX_FILES(2).length + BR_FILES.length; barraPoe(0, barra.tot); // total previsto (física, mapa, chão, minimapa, texturas, kit, 3 json, natureza ×2)
     const [_, map, img] = await Promise.all([
-      RAPIER.init(),
-      fetch('data/map.json').then(r => r.json()).then(m => (loadTxt('Mapa de Palhoça carregado…'), m)),
-      loadImage('data/ground.jpg'),
+      conta(RAPIER.init()),
+      conta(fetch('data/map.json').then(r => r.json()).then(m => (loadTxt('Mapa de Palhoça carregado…'), m))),
+      conta(loadImage('data/ground.jpg')),
     ]);
     // minimapa: mapa desenhado (tools/build_map_v2.py); sem ele, usa o chão
-    const mini = await loadImage('data/minimap.jpg').catch(() => img);
+    const mini = await conta(loadImage('data/minimap.jpg')).catch(() => img);
     loadTxt('Carregando texturas…');
     const names = TEX_FILES(2), tex = {};
-    await Promise.all(names.map(n => loadImage('tex/' + n + '.jpg').then(i => tex[n] = i)));
+    await Promise.all(names.map(n => conta(loadImage('tex/' + n + '.jpg')).then(i => tex[n] = i)));
     // kit brasileiro das casas (Etapa 4): vira o atlas das casas; se faltar algum, o atlas usa cor chapada
-    await Promise.all(BR_FILES.map(n => loadImage('tex/br/' + n + '.webp').then(i => tex[n] = i, () => console.warn('textura do kit faltando', n))));
+    await Promise.all(BR_FILES.map(n => conta(loadImage('tex/br/' + n + '.webp')).then(i => tex[n] = i, () => console.warn('textura do kit faltando', n))));
     let landmarks = null;
-    try { landmarks = await fetch('data/landmarks.json').then(r => r.json()); } catch (e) { console.warn('landmarks.json indisponível', e); }
+    try { landmarks = await conta(fetch('data/landmarks.json')).then(r => r.json()); } catch (e) { console.warn('landmarks.json indisponível', e); }
     let praca = null; // Etapa 6: disposição da Praça 7 de Setembro (tools/etapa6/praca_layout.py); sem ela, a praça fica só com o chão
-    try { praca = await fetch('data/praca.json').then(r => r.json()); } catch (e) { console.warn('praca.json indisponível', e); }
+    try { praca = await conta(fetch('data/praca.json')).then(r => r.json()); } catch (e) { console.warn('praca.json indisponível', e); }
     let fratura = null; // Cidade parte 3: fratura pré-calculada das paredes (tools/cidade/fratura.mjs); sem ela, a parede racha em quadrados
-    try { fratura = await fetch('data/fratura.json').then(r => r.json()); } catch (e) { console.warn('fratura.json indisponível', e); }
+    try { fratura = await conta(fetch('data/fratura.json')).then(r => r.json()); } catch (e) { console.warn('fratura.json indisponível', e); }
     let natureza = null, naturezaChao = null; // Vegetação (2026-12-07): matas, rios e chão do capim (tools/vegetacao/natureza.py); sem eles, só as árvores do mapa
-    try { [natureza, naturezaChao] = await Promise.all([fetch('data/natureza.json').then(r => r.json()), loadImage('data/natureza_chao.png')]); } catch (e) { console.warn('natureza indisponível', e); }
+    try { [natureza, naturezaChao] = await Promise.all([conta(fetch('data/natureza.json')).then(r => r.json()), conta(loadImage('data/natureza_chao.png'))]); } catch (e) { console.warn('natureza indisponível', e); }
     window.__pz = { map, img, mini, tex, landmarks, praca, fratura, natureza, naturezaChao };
-    $('play').disabled = false; $('play').textContent = 'Jogar';
+    $('play').disabled = false; $('play').textContent = 'Jogar'; barraPoe(1, 1);
+    // streaming-v1: o resto do mundo que só é usado mais tarde (marcos 3D: ~4,8 MB) começa a baixar já, em segundo plano
+    try { const sp = map.spawn || [176, -2]; prefetchMarcos(sp[0], sp[1]); } catch (e) {}
     loadTxt(txtCarga = `${map.buildings.length} construções · ${map.roads.length} ruas · ${map.trees.length} árvores`);
     if (retorno) iniciar(); // grafico-pausa: recarregou para trocar os gráficos → entra sozinho
   } catch (e) {
@@ -180,7 +188,8 @@ function iniciar() {
   // Cidade parte 1: modelos do abrigo/ônibus/rua do nível escolhido (Leve = versões ≤ 400 tri); sem eles a praça usa o procedural
   // Cidade parte 2: móveis/comida do Meshy (Médio/Alto) e lixeira de casa (todos) no kit; sem eles a peça fica procedural
   const lerTxt = (c) => fetch(c).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); });
-  Promise.all([carregarCidade(level), carregarModelosP2(level, lerTxt).catch(() => [])]).finally(() => setTimeout(() => { try { G = new Game(level, dayMinutes); window.__game = G; applyCtl(); } catch (e) { console.error(e); avisoGrafico(false); loadTxt('Erro: ' + e.message); } }, 30));
+  barra.n = 0; barra.tot = 4; barraPoe(0, 4); // streaming-v1: barra da montagem (modelos da cidade, modelos P2, construção do mundo)
+  Promise.all([conta(carregarCidade(level)), conta(carregarModelosP2(level, lerTxt).catch(() => [])), conta(Promise.all([modoApocalipse() ? baixarCarcacas(level).catch(() => null) : null, baixarItens(level), preBaixarHistoria(level).catch(() => null)]))]).finally(() => setTimeout(() => { try { G = new Game(level, dayMinutes); window.__game = G; applyCtl(); barraPoe(4, 4); setTimeout(() => { const b = $('loadBar'); if (b) b.hidden = true; }, 400); } catch (e) { console.error(e); avisoGrafico(false); loadTxt('Erro: ' + e.message); } }, 30));
 }
 $('again').addEventListener('click', () => G && G.restart());
 
@@ -253,7 +262,7 @@ class Game {
     this.marcos = new Marcos(this); // marcos 3D de Palhoça (carregam só perto)
     try { this.praca = new Praca(this, window.__pz.praca); } catch (e) { console.error('praça', e); this.praca = null; } // Etapa 6: praça e lojas em volta
     try { this.piso = new PisoVisual(this.world, this.praca); } catch (e) { console.error('piso', e); this.piso = null; } // escala-v1: pés no piso desenhado (casas/praça)
-    { const ma = modoApocalipse(); this.apoc = null; if (ma) try { this.apoc = new Apocalipse(this, ma); } catch (e) { console.error('apocalipse', e); this.apoc = null; } } // apocalipse-v1 (só lê o mundo)
+    { const ma = modoApocalipse(); this.apoc = null; if (ma) try { this.apoc = new Apocalipse(this, ma); } catch (e) { console.error('apocalipse', e); this.apoc = null; } if (this.apoc) try { const [ax, az] = this.world.map.spawn; this.apoc.gerarInicio(ax, az); } catch (e) { console.error('apocalipse: início', e); } } // apocalipse-v1 (só lê o mundo)
     try { this.mina = new Mina(this); this.ferramentas = new Ferramentas(this); this.sobrev.extras.push(this.mina, this.ferramentas); } catch (e) { console.error('mineracao', e); this.mina = null; this.ferramentas = null; } // mineracao-v1 (antes do restart: o save traz os buracos)
     try { registrarPecasMin(); this.sonsInv = new SonsInv(this); ligarInventario(this.invUI, this.sonsInv); this.fab = new Fabricacao(this); } catch (e) { console.error('mineracao: fabricação/sons', e); } // mineracao-v1: peças de pedra/forno, aba Fabricação com desenhos, sons do inventário
     if (location.hash === '#diag') this.diag.toggle(true);

@@ -29,3 +29,14 @@ export function encadearShader(mat, chave, fn) {
 }
 // chaves já encadeadas num material (teste/diagnóstico)
 export const chavesShader = (mat) => (ESTADO.get(mat)?.chaves || []).slice();
+// streaming-v1: cópia de um material que leva junto os ganchos já encadeados (material.clone() não leva o onBeforeCompile); depois
+// dá para encadear mais ganchos só na cópia (ex.: a variante com desvanecer do LOD das casas)
+export function clonarComGanchos(mat) {
+  const c = mat.clone(), st = ESTADO.get(mat);
+  if (!st) { if (Object.prototype.hasOwnProperty.call(mat, 'onBeforeCompile')) { c.onBeforeCompile = mat.onBeforeCompile; c.customProgramCacheKey = mat.customProgramCacheKey; } return c; }
+  const s2 = { chaves: st.chaves.slice(), ganchos: st.ganchos.slice(), base: st.base }; ESTADO.set(c, s2);
+  const ganchos = s2.ganchos.slice(), k = (s2.base ? s2.base + '|' : '') + 'pz:' + s2.chaves.join('+');
+  c.onBeforeCompile = function (sh, r) { for (const g of ganchos) g.call(this, sh, r); };
+  c.customProgramCacheKey = function () { return k; };
+  return c;
+}

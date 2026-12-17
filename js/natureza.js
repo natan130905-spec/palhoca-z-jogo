@@ -17,6 +17,7 @@
 import * as THREE from 'three';
 import { encadearShader } from './shaderutil.js';
 import { ATM, PZ_VENTO_GLSL } from './atmos.js';
+import { desvanecer, marcarDesv, RUIDO_GLSL } from './desvanecer.js'; // streaming-v1: árvore 3D × impostor em pontilhado
 
 const G = 16;                       // grade de busca (m)
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -26,7 +27,7 @@ const hash = (n) => { n = (n ^ 61) ^ (n >>> 16); n = Math.imul(n, 9); n ^= n >>>
 function rnd(seed) { let s = (seed >>> 0) || 1; return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296); }
 
 // raios por qualidade [Leve, Médio, Alto] × densidade (menu "Vegetação": 0 pouca, 1 normal, 2 muita)
-const RAIO_ARV = [40, 62, 85], RAIO_CAPIM = [15, 26, 38], CAP_FOLHA = [2600, 5200, 8000], CAP_CAPIM = [700, 2400, 5200];
+const RAIO_ARV = [48, 70, 93], FAIXA_ARV = 6, PASSO_ARV = 4, RAIO_CAPIM = [15, 26, 38], CAP_FOLHA = [2600, 5200, 8000], CAP_CAPIM = [700, 2400, 5200];
 const DENS = [{ arv: 0.7, capim: 0.45 }, { arv: 1, capim: 1 }, { arv: 1.3, capim: 1.6 }];
 const RISCOS = [14, 24, 32];
 
@@ -239,7 +240,7 @@ export class Natureza {
     this.atlas = desenhaAtlas(S);
     this.cel = {}; for (const k in CEL) this.cel[k] = celUV(k, S);
     const M = (o) => L >= 1 ? new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0, ...o }) : new THREE.MeshLambertMaterial(o);
-    this.U = { lod: { value: new THREE.Vector4(0, 0, 40, 0) }, capim: { value: new THREE.Vector4(0, 0, 15, 0) } };
+    this.U = { lod: { value: new THREE.Vector4(0, 0, 40, FAIXA_ARV) }, capim: { value: new THREE.Vector4(0, 0, 15, 0) }, arv3d: { value: new THREE.Vector4(0, 0, 30, 36) } };
     // folhagem
     this.matFolha = M({ map: this.atlas, alphaTest: 0.5, side: THREE.DoubleSide, vertexColors: true });
     ganchoVento(this.matFolha, 'folhagem', {
@@ -249,16 +250,20 @@ export class Natureza {
     // madeira: casca; o topo balança junto com as folhas (mesma função), a base fica parada
     this.matMadeira = M({ map: desenhaCasca(), vertexColors: false });
     ganchoVento(this.matMadeira, 'madeira', { vert: 'pzW.xz += pzBalanco(pzO, max(0.0, pzW.y - pzO.y - 1.2) * 0.05, 1.0);' });
+    // streaming-v1: a árvore 3D (folhas e madeira) entra em pontilhado na borda do conjunto "perto"; o impostor sai no mesmo pixel
+    desvanecer(this.matFolha, this.U.arv3d, { chave: 'arv3d', atributo: 'aPzR', faixa: FAIXA_ARV }); desvanecer(this.matMadeira, this.U.arv3d, { chave: 'arv3d', atributo: 'aPzR', faixa: FAIXA_ARV });
     // impostor: quadro virado para a câmera; some perto (dentro do raio do conjunto "perto": aí a árvore 3D está desenhada)
     this.matLonge = M({ map: this.atlas, alphaTest: 0.42, side: THREE.DoubleSide });
     ganchoVento(this.matLonge, 'impostor', {
-      decl: 'attribute vec4 aCel;\nuniform vec4 pzLod;\n', uv: 'vMapUv = aCel.xy + uv * aCel.zw;', uniforms: { pzLod: this.U.lod },
+      decl: 'attribute vec4 aCel;\nuniform vec4 pzLod;\nvarying float vPzImp;\n', uv: 'vMapUv = aCel.xy + uv * aCel.zw;', uniforms: { pzLod: this.U.lod },
       vert: `{ vec3 dir = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]); dir.y = 0.0; dir = normalize(dir);
     float sx = length(instanceMatrix[0].xyz), sy = length(instanceMatrix[1].xyz);
     pzW.xyz = pzO + dir * position.x * sx + vec3(0.0, position.y * sy, 0.0);
     pzW.xz += pzBalanco(pzO, position.y * sy * 0.03, 1.0);
-    float d = distance(pzO.xz, pzLod.xy);
-    if (d < pzLod.z || sx < 0.001) pzW.xyz = pzO; }`,
+    // streaming-v1: some em pontilhado onde a árvore 3D aparece (mesma faixa, pela câmera; ver _refazPerto)
+    vPzImp = 1.0 - smoothstep(pzLod.z - ${PASSO_ARV.toFixed(1)} - pzLod.w, pzLod.z - ${PASSO_ARV.toFixed(1)}, distance(pzO.xz, cameraPosition.xz));
+    if (vPzImp > 0.997 || sx < 0.001) pzW.xyz = pzO; }`,
+      fragDecl: 'varying float vPzImp;\n' + RUIDO_GLSL, frag: 'if (vPzImp > 0.001 && pzRuido(gl_FragCoord.xy) < vPzImp) discard;',
     });
     // capim: some (encolhe para o chão) na borda do raio; escurece na base
     this.matCapim = M({ map: this.atlas, alphaTest: 0.5, side: THREE.DoubleSide });
@@ -303,6 +308,8 @@ export class Natureza {
     this.madeira.setColorAt(0, _c.set(1, 1, 1));
     for (const m of [this.folha, this.madeira]) { m.count = 0; m.frustumCulled = false; m.castShadow = this.sh; m.receiveShadow = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); sc.add(m); }
     this.folha.name = 'vegetacao:folhas'; this.madeira.name = 'vegetacao:madeira';
+    // streaming-v1: raio do pontilhado POR INSTÂNCIA (aPzR): árvore derrubada (com corpo) = sem limite (continua desenhada longe)
+    for (const m of [this.folha, this.madeira]) { m.geometry.setAttribute('aPzR', new THREE.InstancedBufferAttribute(new Float32Array(capF).fill(1e4), 1)); marcarDesv(m, this.U.arv3d, true, { attr: 'aPzR', faixa: FAIXA_ARV }); }
     if (this.sh) { // sombra das folhas: o material de profundidade padrão leria o atlas inteiro (sem aCel) → sombra com a forma errada
       const dm = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: this.atlas, alphaTest: 0.5, side: THREE.DoubleSide });
       encadearShader(dm, 'folhagemSombra', (sh) => { sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aCel;').replace('#include <uv_vertex>', '#include <uv_vertex>\n vMapUv = aCel.xy + uv * aCel.zw;'); });
@@ -479,7 +486,7 @@ void main() {
     const x = cam.position.x, z = cam.position.z, D = DENS[this.dens];
     const rA = RAIO_ARV[this.L] * D.arv, rC = RAIO_CAPIM[this.L] * Math.sqrt(D.capim);
     if (Math.hypot(x - this.cx, z - this.cz) > 4) this._refazPerto(x, z, rA);
-    if (Math.hypot(x - this.gx, z - this.gz) > 2) this._refazCapim(x, z, rC, D.capim);
+    if (Math.hypot(x - this.gx, z - this.gz) > 2) this._refazCapim(x, z, rC + 2.2, D.capim); // streaming-v1: +2,2 m (o passo de 2 m): o tufo novo já nasce fora do raio do shader (antes entrava a ~40% da altura)
     if (Math.hypot(x - this.colX, z - this.colZ) > 3) this._colisores(x, z);
     this.U.capim.value.z = rC;
     // riscos de vento: fortes de dia, fracos à noite (céu escuro: risco branco não faz sentido)
@@ -487,6 +494,11 @@ void main() {
   }
 
   _poeArvore(t) {
+    const F = this.folha, Md = this.madeira, a = Md.count, b = F.count; this._poeArvore0(t);
+    const v = t.body ? 1e4 : (this._rArv ?? 1e4); F.geometry.attributes.aPzR.array.fill(v, b, F.count); Md.geometry.attributes.aPzR.array.fill(v, a, Md.count);
+    F.geometry.attributes.aPzR.needsUpdate = Md.geometry.attributes.aPzR.needsUpdate = true;
+  }
+  _poeArvore0(t) {
     const md = t.mod, s = t.s, F = this.folha, Md = this.madeira;
     if (t.body) { const p = t.body.translation(), r = t.body.rotation(); _base.compose(_p.set(p.x, p.y, p.z), _q.set(r.x, r.y, r.z, r.w), _s.set(1, 1, 1)); }
     else _base.compose(_p.set(t.x, 0, t.z), _q.setFromAxisAngle(_s.set(0, 1, 0), hash(t.i * 7 + 3) * 6.283), _s.set(1, 1, 1));
@@ -530,14 +542,16 @@ void main() {
     for (const t of this.W.dynTrees) if (t.mod && !lista.includes(t) && Math.hypot(t.x - x, t.z - z) < r + 10) { t._d = 0; lista.push(t); }
     lista.sort((a, b) => a._d - b._d);
     const F = this.folha, Md = this.madeira; F.count = 0; Md.count = 0;
-    let rEf = r;
+    let rEf = r; this._rArv = r - PASSO_ARV;
     for (const t of this.perto || []) t.ni = null;
     for (const t of lista) {
       if (F.count + 20 > F.instanceMatrix.count || Md.count + 8 > Md.instanceMatrix.count) { rEf = t._d; break; } // cheio: o raio encolhe (o impostor cobre o resto)
       this._poeArvore(t);
     }
     this.perto = lista.filter(t => t.ni);
-    this.U.lod.value.set(x, z, rEf, 0);
+    this.U.lod.value.set(x, z, rEf, FAIXA_ARV);
+    this.U.arv3d.value.z = rEf - PASSO_ARV - FAIXA_ARV; this.U.arv3d.value.w = rEf - PASSO_ARV;
+    if (rEf !== r) { this._rArv = rEf - PASSO_ARV; for (const m of [F, Md]) { const A = m.geometry.attributes.aPzR.array; for (let i = 0; i < m.count; i++) if (A[i] < 1e4) A[i] = this._rArv; } } // cheio: raio menor
     F.instanceMatrix.needsUpdate = Md.instanceMatrix.needsUpdate = true; this.aCelF.needsUpdate = true;
     if (F.instanceColor) F.instanceColor.needsUpdate = true; if (Md.instanceColor) Md.instanceColor.needsUpdate = true;
     this.est.perto = this.perto.length; this.est.tufos = F.count; this.est.madeira = Md.count; this.est.raio = rEf;

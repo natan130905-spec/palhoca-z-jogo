@@ -8,6 +8,8 @@ import { colisoresNoMundo } from '../kit_moveis.js';
 import { bufQ, malhaQ, quantizar, copiarPecaQ, crescer, capInicial } from './vertq.js';
 import { sensorNao, raioCaixa, caixaNao } from './mobilia_jogo.js';
 import { materialMobilia } from '../destrocos.js';
+import { desvanecer } from '../desvanecer.js';
+import { clonarComGanchos } from '../shaderutil.js';
 
 const RP = [7, 12, 18], MAXP = [1, 2, 4];          // quintal P (distância do jogador ao lote)
 const RM = [18, 30, 45], MAXM = [3, 7, 12];        // quintal M
@@ -27,7 +29,10 @@ export class Quintais {
     this.stats = { descartes: 0, descartesTotal: 0, quintais: 0, msQ: 0, msQMax: 0, passoMax: 0, unidades: 0, tri: 0, colisores: 0, quebrados: 0, recomposicoes: 0 };
     const N = (this.cap = CAP[L]); this.capAtual = this.capIni = capInicial(N); this.stats.capAtual = this.capAtual; const { g, aPos, aNor, aUv, aCor } = malhaQ(THREE, this.capAtual); this.aPos = aPos; this.aNor = aNor; this.aUv = aUv; this.aCor = aCor; // D0: cresce sob demanda
     g.setDrawRange(0, 3); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
-    this.mesh = new THREE.Mesh(g, I.mob.mat); this.mesh.name = 'int_quintais'; this.mesh.frustumCulled = false; this.mesh.matrixAutoUpdate = false;
+    // streaming-v1: o quintal entra em PONTILHADO (por pixel) entre RM − 5 e RM, em vez de surgir inteiro a RM (18 m no Leve) na frente
+    // do jogador. Material: cópia do da mobília (mesmo atlas) + o trecho do desvanecer = 1 programa a mais, compilado no aquecimento.
+    this.UD = { value: new THREE.Vector4(0, 0, RM[L] - 5, RM[L]) };
+    this.mesh = new THREE.Mesh(g, desvanecer(clonarComGanchos(I.mob.mat), this.UD, { modo: 'fragmento', chave: 'quintal' })); this.mesh.name = 'int_quintais'; this.mesh.frustumCulled = false; this.mesh.matrixAutoUpdate = false;
     this.mesh.castShadow = L >= 1; this.mesh.receiveShadow = L >= 1; // PLANO §9: no Médio/Alto o quintal projeta sombra
     this._aquecer = 4; W.scene.add(this.mesh); // visível (triângulo nulo) nos primeiros quadros: a variante de sombra compila na abertura
   }

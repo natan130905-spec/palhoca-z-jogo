@@ -8,15 +8,33 @@ import { MISSOES, ORDEM } from './missoes_dados.js';
 import { CHEFES } from './chefes_dados.js';
 import { Chefes } from './chefes.js';
 import { Sobreviventes } from './sobreviventes.js';
-import { SonsHistoria } from './sons_historia.js';
+import { SonsHistoria, baixarVozes, VOZES_OSNI, VOZES_INTRO } from './sons_historia.js';
+import { carregarPersonagem } from './chefe_modelo.js';
+import { prefetchMarcosPerto } from '../marcos.js';
 import { NOME_PARTE } from './dano_local.js';
 import { Intro } from './intro.js';
 import { instalarRadio } from './app_radio.js';
 import { carroBatido } from './intro.js';
+import { Prefeitura } from './prefeitura.js';
 
 const KEY = 'pz_historia_v1';
 const ler = () => { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } };
 const $ = (id) => document.getElementById(id);
+// integracao-7 (streaming × abertura): o que a cena de abertura e o Osni usam, baixado na tela "Montando a cidade…" (main.js espera):
+// os 4 personagens da cena + o Tião (Osni), a igreja/relógio da praça (marcos à vista na rota) e as vozes gravadas. Assim nada
+// aparece do nada durante a cena. Só quando a abertura vai rodar (ou o Osni ainda vai falar).
+function vaiTerIntro(s) { return historiaLigada() && !(s && s.v === 1 && s.intro) && !/semintro/.test(location.hash); }
+function vozesPrecisas(s) {
+  if (!historiaLigada()) return [];
+  const semTut = /semintro/.test(location.hash) && !/tutorial/.test(location.hash), viu = !!(s && s.v === 1 && s.intro), tut = viu ? s.tut : null;
+  const osni = !semTut && (!viu || !!(tut && (tut.osni === 'luta' || tut.osni === 'salvo')));
+  return [...(vaiTerIntro(s) ? VOZES_INTRO : []), ...(osni ? VOZES_OSNI : [])];
+}
+export function preBaixarHistoria(level) {
+  const s = ler(), ps = [baixarVozes(vozesPrecisas(s))];
+  if (vaiTerIntro(s)) { for (const n of ['marta', 'junior', 'valdir', 'tiao']) ps.push(carregarPersonagem(n, level === 0).catch(() => null)); ps.push(prefetchMarcosPerto(150, -60, 130).catch(() => null)); }
+  return Promise.all(ps);
+}
 export function historiaLigada() {
   let q = null; try { q = new URLSearchParams(location.search).get('historia'); } catch (e) {}
   if (q === '0') return false; if (q === '1' || /historia/.test(location.hash)) return true;
@@ -47,9 +65,11 @@ export class Historia {
   constructor(G) {
     this.G = G; this.ligada = historiaLigada();
     this.sons = new SonsHistoria(G.audio);
+    if (this.ligada) this.sons.carregarVozes(vozesPrecisas(ler())); // integracao-7: decodifica as vozes gravadas (já baixadas na montagem)
     this.chefes = new Chefes(G, this.sons);
     this.sob = new Sobreviventes(G);
     this.s = this._norm(ler());
+    this.pref = new Prefeitura(this); // intro-v1: Osni da Prefeitura + tutorial
     this.fila = []; this.radioT = 0; this.tick = 0; this.verdeT = 0; this.verdeMax = 1; this.cd = {};
     this._ui();
     this._bussola();
@@ -67,6 +87,10 @@ export class Historia {
       const r = s.roubo; if (r && typeof r.id === 'string' && r.qty > 0) o.roubo = { id: r.id, qty: Math.min(999, Math.floor(r.qty)), uid: r.uid, a: r.a, nome: r.nome };
       for (const id of ORDEM) { const m = s.m && s.m[id]; if (m) o.m[id] = { chefeMorto: !!m.chefeMorto, limpo: !!m.limpo, grupo: m.grupo === 'base' || m.grupo === 'perdido' ? m.grupo : 'esperando', concluida: !!m.concluida, mortos: Array.isArray(m.mortos) ? m.mortos.slice(0, 9) : [] }; } }
     for (const id of ORDEM) if (!o.m[id]) o.m[id] = { chefeMorto: false, limpo: false, grupo: 'esperando', concluida: false, mortos: [] };
+    // intro-v1: tutorial do Osni. Save antigo (abertura já vista, sem 'tut'): sem Osni e sem tutorial (nada muda para quem já jogava)
+    const t = s && s.v === 1 ? s.tut : null, OS = ['luta', 'salvo', 'segue', 'base', 'nenhum'];
+    if (t && typeof t === 'object') o.tut = { etapa: Math.max(0, Math.min(20, t.etapa | 0)), osni: OS.includes(t.osni) ? t.osni : 'luta', ferido: !!t.ferido, pulou: !!t.pulou, fim: !!t.fim, deu: !!t.deu, ...(Number.isInteger(t.n0) ? { n0: t.n0 } : {}) };
+    else o.tut = o.intro ? { etapa: 0, osni: 'nenhum', ferido: false, pulou: false, fim: true } : { etapa: 0, osni: 'luta', ferido: false, pulou: false, fim: false };
     return o;
   }
   salvar() { try { localStorage.setItem(KEY, JSON.stringify(this.s)); return true; } catch (e) { return false; } }
@@ -75,14 +99,20 @@ export class Historia {
   iniciar() {
     if (!this.ligada) return;
     this._montarGrupos();
+    // #historia-semintro (testes antigos): sem abertura e sem Osni, chamada da Rodoviária em 4 s (como antes). #…semintro-tutorial: sem abertura, com Osni
+    this.semTut = /semintro/.test(location.hash) && !/tutorial/.test(location.hash);
+    if (this.semTut && !this.s.tut.fim) { this.s.tut = { etapa: 0, osni: 'nenhum', ferido: false, pulou: false, fim: true }; }
     if (!this.s.intro && !/semintro/.test(location.hash)) { this.intro = new Intro(this); this.intro.iniciar(); }
-    else { if (!this.s.intro) { this.s.intro = true; this.salvar(); } carroBatido(this.G); if (!this.s.chamadas.rodoviaria) this.chamarEm = 4; }
+    else { if (!this.s.intro) { this.s.intro = true; this.salvar(); } carroBatido(this.G); this._montarOsni(); this.pref.fimIntroT = this.G.time; if (!this.s.chamadas.rodoviaria && this.s.tut.fim) this.chamarEm = 4; }
   }
-  fimIntro() { this.intro = null; this.s.intro = true; this.salvar(); if (!this.s.chamadas.rodoviaria) this.chamarEm = 4; }
+  _montarOsni() { if (this.s.tut.osni !== 'nenhum') this.pref.montar(); }
+  aoApagarIntro() { if (this.pref.ativo) this.pref.aoReiniciar(); else this._montarOsni(); } // intro-v1: no apagão da abertura o Osni já começa a lutar na praça
+  fimIntro() { this.intro = null; this.s.intro = true; this.salvar(); this.pref.fimIntroT = this.G.time; if (!this.pref.ativo) this._montarOsni();
+    if (!this.s.chamadas.rodoviaria && (this.s.tut.fim || !this.pref.ativo)) this.chamarEm = 4; }
   aoReiniciar(first) {
     if (!this.ligada || first) return; this.chefeZ = null;
     for (const id of ORDEM) { const m = this.s.m[id]; if (m.grupo === 'segue') m.grupo = 'esperando'; }
-    this._montarGrupos();
+    this._montarGrupos(); this.pref.aoReiniciar();
   }
   // ---------------------------------------------------------------- áreas, grupos e base
   missao(id) { return MISSOES[id]; }
@@ -215,7 +245,8 @@ export class Historia {
   update(dt) {
     if (!this.ligada) return;
     const G = this.G, P = G.player;
-    if (this.intro) { this.intro.quadro(dt); return; }
+    if (this.intro) { this.intro.quadro(dt); this.pref.update(dt); return; }
+    this.pref.update(dt); G._fumacaIntro?.update(dt, G.camera);
     if (this.chamarEm !== undefined) { this.chamarEm -= dt; if (this.chamarEm <= 0) { this.chamarEm = undefined; this.chamar(this.chamarId || 'rodoviaria'); this.chamarId = undefined; } }
     if (this.radioAtual) { this.radioT -= dt; if (this.radioT <= 0) this._proxFala(); }
     { const cel = G.celular && G.celular.aberto, e = this.el.radio; if (this.radioAtual && e.hidden !== !!cel) e.hidden = !!cel; } // celular aberto: a fala não cobre o aparelho
@@ -280,6 +311,7 @@ export class Historia {
   }
   alvosBussola() {
     const out = [], id = this.missaoAtiva(); if (!this.ligada) return out;
+    const tu = this.pref.alvoMapa(); if (tu) out.push({ x: tu.x, z: tu.z, tipo: 'tut' });
     if (id) { const m = this.s.m[id], M = MISSOES[id];
       if (m.grupo === 'segue') { const c = this.centroBase(); if (c) out.push({ x: c.x, z: c.z, tipo: 'base' }); }
       else out.push({ x: M.centro[0], z: M.centro[1], tipo: 'missao' }); }
@@ -293,7 +325,8 @@ export class Historia {
       const az = (Math.atan2(dx, -dz) * 180 / Math.PI + 360) % 360; let d = az - hd; d = ((d + 540) % 360) - 180;
       if (Math.abs(d) > 90) continue; const x = W / 2 + d * ppd;
       g.globalAlpha = (m.fraco ? 0.6 : 1) * (1 - Math.abs(d) / 110); g.strokeStyle = '#14120e'; g.lineWidth = 1.4;
-      if (m.tipo === 'missao') { g.fillStyle = '#e0483a'; g.beginPath(); g.moveTo(x, 20); g.lineTo(x + 7, 28); g.lineTo(x, 36); g.lineTo(x - 7, 28); g.closePath(); g.fill(); g.stroke(); }
+      if (m.tipo === 'tut') { g.fillStyle = '#e8b923'; g.beginPath(); g.moveTo(x, 20); g.lineTo(x + 7, 28); g.lineTo(x, 36); g.lineTo(x - 7, 28); g.closePath(); g.fill(); g.stroke(); }
+      else if (m.tipo === 'missao') { g.fillStyle = '#e0483a'; g.beginPath(); g.moveTo(x, 20); g.lineTo(x + 7, 28); g.lineTo(x, 36); g.lineTo(x - 7, 28); g.closePath(); g.fill(); g.stroke(); }
       else { g.fillStyle = '#5fbf6a'; g.beginPath(); g.moveTo(x, 20); g.lineTo(x + 7, 27); g.lineTo(x + 5, 27); g.lineTo(x + 5, 35); g.lineTo(x - 5, 35); g.lineTo(x - 5, 27); g.lineTo(x - 7, 27); g.closePath(); g.fill(); g.stroke(); }
       if (Math.abs(d) < 25) { g.globalAlpha = 0.9; g.fillStyle = '#efe9dc'; g.font = '600 15px system-ui,sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(dist >= 1000 ? (dist / 1000).toFixed(1) + ' km' : Math.round(dist) + ' m', x + 10, 29); }
     }

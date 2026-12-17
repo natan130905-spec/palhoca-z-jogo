@@ -84,7 +84,8 @@ export const SONS_CAUDA_RUA = ['cauda_rua_limpa_a', 'cauda_rua_limpa_b'];
 // com refDistance/rolloff por tipo (PERFIL_3D). Sons do próprio jogador (tiro, recarga, passos) não passam pelo panner: centrados,
 // a arma um pouco à direita (StereoPanner +0,12). Sem Doppler. Toda mudança de AudioParam usa a hora do contexto (vale no OfflineAudioContext da captura).
 export const PERFIL_3D = { tiro: { ref: 8, rol: 1, max: 400 }, impacto: { ref: 2, rol: 1.2, max: 60 }, capsula: { ref: 1, rol: 1.5, max: 25 }, explosao: { ref: 12, rol: 0.8, max: 600 },
-  porta: { ref: 2, rol: 1.1, max: 50 }, destruicao: { ref: 4, rol: 1, max: 160 }, zumbi: { ref: 1.6, rol: 1.3, max: 35 }, alarme: { ref: 6, rol: 1, max: 160 } };
+  porta: { ref: 2, rol: 1.1, max: 50 }, destruicao: { ref: 4, rol: 1, max: 160 }, zumbi: { ref: 1.6, rol: 1.3, max: 35 }, alarme: { ref: 6, rol: 1, max: 160 },
+  voz: { ref: 3, rol: 1, max: 80 } }; // integracao-7: vozes gravadas (Osni)
 export const MAX_HRTF = 10;
 // resposta ao impulso sintética (ruído com queda exponencial; rua: + um eco forte a ~0,2 s), estéreo descorrelacionado
 function respostaImpulso(c, dur, queda, eco = 0) {

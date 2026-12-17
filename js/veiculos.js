@@ -23,7 +23,7 @@ import { Radio } from './veiculos_radio.js';
 import { AcoesCabine } from './veiculos_acoes.js';
 import { VeiculosUI } from './veiculos_ui.js';
 
-const R_MODELO = 140, R_SOLTA = 170, R_DETALHE = 28;
+const R_MODELO = 140, R_SOLTA = 210, R_DETALHE = 28, R_DETALHE_SAI = 32; // streaming-v1: solta mais longe (voltar não remonta) e histerese no detalhe
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _e = new THREE.Euler(), _m = new THREE.Matrix4();
 const _p0 = new THREE.Vector3(), _pc = new THREE.Vector3(), _qc = new THREE.Quaternion();
 const VOLTAS = 1.5 * Math.PI * 2; // ±1,5 volta do volante = esterço máximo
@@ -186,10 +186,10 @@ export class Veiculos {
     const g = this.g, cam = g.camera.position;
     for (const v of this.lista) {
       const d = Math.hypot(v.cur.p.x - cam.x, v.cur.p.z - cam.z);
-      if (!v.obj && d < R_MODELO) { v.obj = montarCarro(v.cor, this.level); g.scene.add(v.obj); this._vidro(v); }
+      if (!v.obj && d < R_MODELO) { v.obj = montarCarro(v.cor, this.level); g.scene.add(v.obj); this._vidro(v); if (this.esconder && this.esconder.has(v)) v.obj.visible = false; } // integracao-7: escondido pela cena de abertura
       else if (v.obj && d > R_SOLTA && v !== this.atual) { g.scene.remove(v.obj); liberarCarro(v.obj); v.obj = null; continue; }
       if (!v.obj) continue;
-      const det = v === this.atual || d < R_DETALHE || Object.values(v.abre).some(x => x > 0.001);
+      const det = v === this.atual || d < (v.det ? R_DETALHE_SAI : R_DETALHE) || Object.values(v.abre).some(x => x > 0.001); v.det = det;
       v.obj.userData.det.visible = det; v.obj.userData.lod.visible = !det;
       if (v !== this.atual) this._atualizaObj(v, 1, dt); // o carro em uso é posto em camera() (mesmo alfa da câmera)
       // fumaça (carro batido)

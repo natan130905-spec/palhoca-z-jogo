@@ -9,6 +9,37 @@
 // Lugares: tools/etapa4_marcos/lugar.mjs (retângulo livre de prédio, rua + calçada + muro, árvore e carro).
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { desvanecer } from './desvanecer.js';
+// streaming-v1: (1) o arquivo baixado fica guardado (texto) — liberar longe e voltar NÃO baixa de novo; (2) prefetch() baixa todos em
+// segundo plano logo no começo (um por vez, o mais perto do início primeiro); (3) a textura sobe para a GPU e o programa compila ANTES
+// de o marco entrar na cena; (4) se mesmo assim ele ficar pronto já dentro da visão (rede lenta), entra em PONTILHADO em 0,6 s.
+const T_FADE = 0.6;
+const TXT = new Map(), BAIXANDO = new Map(); // arquivo → texto (base64) já baixado / download em andamento (vale para a página toda)
+function texto(file) {
+  if (TXT.has(file)) return Promise.resolve(TXT.get(file));
+  if (!BAIXANDO.has(file)) BAIXANDO.set(file, fetch('models/' + file + '.txt').then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+    .then((t) => { TXT.set(file, t); BAIXANDO.delete(file); return t; }, (e) => { BAIXANDO.delete(file); throw e; }));
+  return BAIXANDO.get(file);
+}
+// main.js chama na tela inicial (depois do que é preciso para o botão Jogar): baixa todos os marcos, um por vez, o mais perto do
+// início (praça) primeiro, mais as texturas .jpg ao lado (ficam no cache do navegador / service worker)
+let _pref = null;
+export function prefetchMarcos(x = 176, z = -2) {
+  if (_pref) return _pref;
+  const fs = [...new Set(DEFS.slice().sort((a, b) => Math.hypot((a.x ?? 116) - x, (a.z ?? -24) - z) - Math.hypot((b.x ?? 116) - x, (b.z ?? -24) - z)).map(d => d.file))];
+  return (_pref = fs.reduce((pr, f) => pr.then(() => texto(f).then((t) => imagensGlb(t).forEach((u) => fetch('models/' + u).catch(() => {}))).catch(() => {})), Promise.resolve()));
+}
+// integracao-7: os marcos a menos de r m de (x, z), já baixados (a cena de abertura passa pela igreja e pela praça)
+export function prefetchMarcosPerto(x, z, r) {
+  const fs = [...new Set(DEFS.filter(d => Math.hypot((d.x ?? 116) - x, (d.z ?? -24) - z) < r).map(d => d.file))];
+  return Promise.all(fs.map((f) => texto(f).then((t) => Promise.all(imagensGlb(t).map((u) => fetch('models/' + u).catch(() => {}))))));
+}
+// nomes das imagens externas (uri) do GLB em base64 (só o cabeçalho JSON)
+function imagensGlb(t) {
+  try { const cab = atob(t.slice(0, 32)); const n = cab.charCodeAt(12) | cab.charCodeAt(13) << 8 | cab.charCodeAt(14) << 16 | cab.charCodeAt(15) << 24;
+    const tam = Math.ceil((20 + n) / 3) * 4, j = JSON.parse(atob(t.slice(0, tam)).slice(20, 20 + n));
+    return (j.images || []).map(im => im.uri).filter(Boolean); } catch (e) { return []; }
+}
 
 const DEFS = [
   { id: 'igreja', nome: 'Igreja Matriz Senhor Bom Jesus de Nazaré', file: 'igreja_matriz.glb', bld: 12, frente: [116.1, -23.7], alcance: 320, colisao: false }, // fachada para a Av. Barão do Rio Branco
@@ -42,7 +73,7 @@ export class Marcos {
       let f = this.files.get(d.file); if (!f) this.files.set(d.file, f = { file: d.file, defs: [], state: 'off', mesh: null, cols: [], promise: null });
       f.defs.push(d);
     }
-    this.list = DEFS; this.t = 0; this.body = null;
+    this.list = DEFS; this.t = 0; this.body = null; 
     // nomes no diagnóstico (rótulos, lista de teletransporte, "o que está na mira")
     const dg = game.diag;
     if (dg && dg.pts) for (const d of DEFS) { if (d.id.startsWith('refletor') && d.id !== 'refletor0') continue; const [lat, lon] = dg.xz2ll(d.x, d.z); dg.pts.push({ name: d.nome, cat: 'Marco 3D', x: d.x, z: d.z, lat, lon }); }
@@ -77,7 +108,7 @@ export class Marcos {
       for (const f of this.files.values()) {
         let dmin = 1e9, alc = 0; for (const d of f.defs) { dmin = Math.min(dmin, Math.hypot(d.x - px, d.z - pz)); alc = Math.max(alc, d.alcance); }
         f.dmin = dmin;
-        if (dmin < alc && f.state === 'off') this._load(f);
+        if (dmin < alc && (f.state === 'off' || f.state === 'err' && TXT.has(f.file))) this._load(f);
         else if (dmin > alc + 90 && f.state === 'on') this._unload(f);
       }
       this._igreja();
@@ -85,6 +116,7 @@ export class Marcos {
     for (const f of this.files.values()) if (f.mesh) {
       let vis = false; for (const d of f.defs) if (Math.hypot(d.x - px, d.z - pz) < viewDist + d.rad) { vis = true; break; }
       f.mesh.visible = vis;
+      const u = f.U.value; if (u.x < 1) u.x = vis ? Math.min(1, u.x + dt / T_FADE) : 1; // pronto fora da visão = inteiro de uma vez
     }
   }
   // para as ferramentas de captura: carrega tudo que fica perto de (x, z) e espera
@@ -98,14 +130,13 @@ export class Marcos {
     // O artifact do claude.ai não serve .glb: o modelo vai como GLB em base64 (.glb.txt) e a textura como .jpg ao lado
     // (gerados por tools/pub/glb_para_artifact.py a partir dos .glb originais).
     const falhou = (e) => { console.warn('marco não carregou', f.file, e?.message || e); f.state = 'err'; };
-    f.promise = fetch('models/' + f.file + '.txt')
-      .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+    f.promise = texto(f.file)
       .then((t) => {
         const s = atob(t.trim()), u = new Uint8Array(s.length);
         for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
         return new Promise((ok, erro) => this.loader.parse(u.buffer, 'models/', ok, erro));
       })
-      .then((gltf) => { try { this._build(f, gltf); } catch (e) { console.warn('marco', f.file, e); f.state = 'off'; } }, falhou);
+      .then((gltf) => { try { return this._build(f, gltf); } catch (e) { console.warn('marco', f.file, e); f.state = 'off'; } }, falhou);
   }
   _build(f, gltf) {
     let src = null; gltf.scene.updateMatrixWorld(true); gltf.scene.traverse((o) => { if (o.isMesh && !src) src = o; });
@@ -116,6 +147,7 @@ export class Marcos {
     else { mat = sm; mat.roughness = Math.max(0.75, mat.roughness ?? 1); mat.metalness = 0; mat.envMapIntensity = 0.6; }
     if (mat.map) { mat.map.anisotropy = this.Q.level === 0 ? 2 : 4; }
     if (this.Q.level === 0 && sm !== mat) sm.dispose();
+    f.U = { value: new THREE.Vector4(0, 0, 0, 0) }; desvanecer(mat, f.U, { modo: 'valor', chave: 'marco' });
     const mesh = new THREE.InstancedMesh(geo, mat, f.defs.length);
     f.defs.forEach((d, i) => {
       const s = d.s || [1, 1, 1];
@@ -126,12 +158,19 @@ export class Marcos {
     });
     mesh.computeBoundingSphere();
     mesh.castShadow = mesh.receiveShadow = this.Q.level >= 1;
-    mesh.name = 'marco:' + f.file;
-    this.g.scene.add(mesh); f.mesh = mesh;
+    mesh.name = 'marco:' + f.file; mesh.userData.pzFade = { u: f.U, valor: true };
+    // textura na GPU e programa compilado antes de entrar na cena (sem engasgo na 1ª vez que aparece)
+    const R = this.g.renderer, sc = this.g.scene, pronto = () => { if (f.state !== 'loading') { mesh.geometry.dispose(); mesh.material.map?.dispose(); mesh.material.dispose(); return; } this._entra(f, mesh); };
+    try { if (mat.map && R) R.initTexture(mat.map); } catch (e) {}
+    if (R && R.compileAsync && this.g.camera) return R.compileAsync(mesh, this.g.camera, sc).then(pronto, pronto);
+    pronto();
+  }
+  _entra(f, mesh) {
+    this.g.scene.add(mesh); f.mesh = mesh; f.state = 'on';
     // colisão
     const R = this.g.player.R, rw = this.g.rw;
     if (!this.body) this.body = rw.createRigidBody(R.RigidBodyDesc.fixed());
-    const boxes = this._boxes(geo);
+    const boxes = this._boxes(mesh.geometry);
     for (const d of f.defs) {
       if (d.colisao === false || d.gone) continue;
       const s = d.s || [1, 1, 1], q = _q.setFromAxisAngle(_y, d.ry || 0);
