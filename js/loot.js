@@ -22,15 +22,17 @@ export const ARMAS_SEED = 0xa2a5f0e0, ARMAS_SLOTS = [6, 7];
 // sobrevivencia-v1 (pedido "achar armas mais fácil"): só os limiares sobem (o sorteio e a ordem dos 8 números não mudam).
 // Antes: casa 0,012 · comércio 0,006 · galpão 0,015 · público 0,004.
 export const ARMAS_LOOT = {
-  casa: { arma: 0.03, acessorio: 0.02, municao: 0.07 },
-  comercio: { arma: 0.015, acessorio: 0.025, municao: 0.06 },
-  galpao: { arma: 0.045, acessorio: 0.03, municao: 0.1 },
-  publico: { arma: 0.01, acessorio: 0.01, municao: 0.03 },
+  // v34 (pedido "horas procurando e não acho"): casa 0,03→0,08 · comércio 0,015→0,05 · galpão 0,045→0,15 · público 0,01→0,03; munição sobe junto
+  casa: { arma: 0.08, acessorio: 0.03, municao: 0.12 },
+  comercio: { arma: 0.05, acessorio: 0.03, municao: 0.1 },
+  galpao: { arma: 0.15, acessorio: 0.04, municao: 0.18 },
+  publico: { arma: 0.03, acessorio: 0.015, municao: 0.06 },
 };
 // peso de cada arma (curtas comuns; caça/escopeta raras; militares muito raras)
 // sobrevivencia-v1: militares continuam raras, mas achaveis (antes casa 0,25/0,15/0,1 e galpão 0,3/0,2/0,15 → 0 em 4.489 mesas)
-export const PESO_ARMA = { casa: { pistola_9: 4, pistola_compacta: 3, revolver_38: 3, pistola_45: 2, escopeta_dupla: 1.2, escopeta_bomba: 0.6, fuzil_ferrolho: 0.5, submetralhadora: 0.6, carabina: 0.4, fuzil_precisao: 0.3 },
-  galpao: { revolver_38: 3, pistola_9: 2, escopeta_dupla: 2, escopeta_bomba: 1.5, fuzil_ferrolho: 1.2, pistola_compacta: 1, pistola_45: 1, submetralhadora: 0.7, carabina: 0.5, fuzil_precisao: 0.4 } };
+// v34: armas longas bem menos raras (antes casa: escopeta dupla 1,2 · bomba 0,6 · ferrolho 0,5 · submetralhadora 0,6 · carabina 0,4 · precisão 0,3)
+export const PESO_ARMA = { casa: { pistola_9: 3, pistola_compacta: 2, revolver_38: 2.5, pistola_45: 1.5, escopeta_dupla: 2, escopeta_bomba: 1.5, fuzil_ferrolho: 1.2, submetralhadora: 1.2, carabina: 1, fuzil_precisao: 0.8 },
+  galpao: { revolver_38: 2, pistola_9: 1.5, escopeta_dupla: 2, escopeta_bomba: 2, fuzil_ferrolho: 1.8, pistola_compacta: 1, pistola_45: 1, submetralhadora: 1.3, carabina: 1.2, fuzil_precisao: 1 } };
 PESO_ARMA.comercio = PESO_ARMA.casa; PESO_ARMA.publico = PESO_ARMA.casa;
 const PESO_CAL = { '9mm': 5, '38': 3, '45': 2, '12': 2.5, '556': 0.8, '762': 1 }, QTD_CAL = { '9mm': [6, 15], '38': [4, 12], '45': [4, 10], '12': [3, 8], '556': [8, 20], '762': [3, 8] };
 export function armasFor(table, kind) {
